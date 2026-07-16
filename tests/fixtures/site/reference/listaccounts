@@ -1,0 +1,2 @@
+<!doctype html><html><head><title>List accounts</title></head><body><article>
+<h1>List accounts</h1><p>GET /accounts returns the account collection. This reference page duplicates the OpenAPI operation listAccounts and must be skipped when the spec is ingested.</p></article></body></html>

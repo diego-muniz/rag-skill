@@ -61,7 +61,7 @@ def _skill_md(ds: DocSet, mm: ModuleMap, meta: SkillMeta) -> str:
 
 
 def _doc_link(doc: DocumentMeta, module: str, from_root: bool) -> str:
-    sub = "" if doc.kind == "endpoint" else "guides/"
+    sub = "" if doc.kind == "endpoint" or module == "guides" else "guides/"
     prefix = f"{module}/{sub}" if from_root else sub
     return f"{prefix}{doc.filename}"
 

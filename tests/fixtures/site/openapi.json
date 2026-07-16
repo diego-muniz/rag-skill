@@ -1,0 +1,4 @@
+{ "openapi": "3.0.3", "info": { "title": "Mini API", "version": "0.9.0" },
+  "servers": [ { "url": "https://api.example.com/v0" } ],
+  "paths": { "/accounts": { "get": { "operationId": "listAccounts", "summary": "List accounts",
+    "tags": ["Accounts"], "responses": { "200": { "description": "OK" } } } } } }

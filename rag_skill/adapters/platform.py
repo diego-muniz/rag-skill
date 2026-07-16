@@ -1,0 +1,46 @@
+from __future__ import annotations
+
+import re
+
+from rag_skill.convert import extract_title, html_to_markdown, html_to_text
+from rag_skill.net import FetchSession
+
+_GENERATOR_RE = re.compile(r'<meta\s+name=["\']generator["\']\s+content=["\']([^"\']+)', re.I)
+
+
+def fingerprint(headers: dict[str, str], html: str) -> tuple[str | None, float]:
+    if "x-mintlify-client-version" in headers:
+        return "mintlify", 0.9
+    if "/mintlify-assets/" in html:
+        return "mintlify", 0.6
+    m = _GENERATOR_RE.search(html)
+    generator = m.group(1) if m else ""
+    if "docusaurus" in generator.lower():
+        return "docusaurus", 0.8
+    if "gitbook" in generator.lower():
+        return "gitbook", 0.7
+    if "readme.com" in html or "readmeio" in html:
+        return "readme", 0.7
+    return None, 0.0
+
+
+def md_variant_valid(md_text: str, html: str) -> bool:
+    body = md_text.lstrip().lower()
+    if not body or body.startswith(("<!doctype", "<html")):
+        return False
+    reference = html_to_text(html)
+    if not reference:
+        return True
+    return len(md_text) >= 0.7 * len(reference)
+
+
+def fetch_page_markdown(session: FetchSession, url: str, platform: str | None) -> tuple[str, str]:
+    page = session.get(url)
+    html = page.text if page.status == 200 else ""
+    if platform == "mintlify":
+        variant = session.get(url.rstrip("/") + ".md")
+        if variant.status == 200 and md_variant_valid(variant.text, html):
+            md = variant.text.strip()
+            return md, extract_title(md) or extract_title(html)
+    md = html_to_markdown(html, url=url)
+    return md, extract_title(html) or extract_title(md)
