@@ -43,3 +43,30 @@ def test_bad_name_is_error(mini_spec_path, tmp_path):
     sk.write_text(sk.read_text().replace("name: mini-docs", "name: Mini Docs!"))
     errors, _ = validate_skill(skill)
     assert any("name" in e for e in errors)
+
+
+def test_orphan_substring_name_still_flagged(mini_spec_path, tmp_path):
+    skill = _build(mini_spec_path, tmp_path)
+    (skill / "accounts" / "T-accounts.md").write_text(
+        "---\nsourceUrl: https://x\n---\n\n## Source\nx\n")
+    errors, _ = validate_skill(skill)
+    assert any("T-accounts.md" in e and "INDEX" in e for e in errors)
+
+
+def test_orphan_duplicate_basename_across_modules(mini_spec_path, tmp_path):
+    skill = _build(mini_spec_path, tmp_path)
+    (skill / "accounts" / "GET-cards-card-id.md").write_text(
+        "---\nsourceUrl: https://x\n---\n\n## Source\nx\n")
+    errors, _ = validate_skill(skill)
+    assert any(e.startswith("accounts/GET-cards-card-id.md") for e in errors)
+
+
+def test_description_with_quotes_measured_unescaped(mini_spec_path, tmp_path):
+    from rag_skill.textutil import set_front_matter_field
+
+    skill = _build(mini_spec_path, tmp_path)
+    desc = ('Use when x "q" ' + "a" * 2000)[:1024]
+    sk = skill / "SKILL.md"
+    sk.write_text(set_front_matter_field(sk.read_text(), "description", desc))
+    errors, _ = validate_skill(skill)
+    assert not any("description" in e for e in errors)

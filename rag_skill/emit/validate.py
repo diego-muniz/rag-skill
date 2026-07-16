@@ -33,6 +33,7 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
             errors.append(f"SKILL.md: name {name!r} != folder {skill_dir.name!r}")
         desc_m = re.search(r"^description:\s*(.+)$", fm, re.M)
         desc = desc_m.group(1).strip().strip('"') if desc_m else ""
+        desc = re.sub(r"\\(.)", r"\1", desc)  # undo front-matter escaping before measuring
         if not desc or len(desc) > 1024:
             errors.append("SKILL.md: description missing or >1024 chars")
         elif "Use when" not in desc:
@@ -44,6 +45,7 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
     index_text = index_path.read_text(encoding="utf-8") if index_path.exists() else ""
     if not index_text:
         errors.append("INDEX.md missing")
+    indexed_targets = set(_LINK_RE.findall(index_text))
 
     content_files = [
         p for p in skill_dir.rglob("*.md")
@@ -59,7 +61,7 @@ def validate_skill(skill_dir: Path) -> tuple[list[str], list[str]]:
             errors.append(f"{rel}: missing '## Source' section")
         if p.stat().st_size > 512 * 1024:
             warnings.append(f"{rel}: file larger than 512 KB")
-        if p.name != "README.md" and p.name not in index_text:
+        if rel not in indexed_targets:
             errors.append(f"{rel}: not referenced by INDEX.md (orphan)")
 
     for target in _LINK_RE.findall(index_text):
