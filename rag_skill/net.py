@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import time
 import urllib.robotparser
@@ -94,9 +95,13 @@ class FetchSession:
 
         cpath = self._cache_path(url)
         if cpath and cpath.exists() and not self.refresh:
-            data = json.loads(cpath.read_text(encoding="utf-8"))
-            data.pop("from_cache", None)
-            return FetchResult(**data, from_cache=True)
+            try:
+                data = json.loads(cpath.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                data = None  # torn/corrupt cache entry: refetch below
+            if data is not None:
+                data.pop("from_cache", None)
+                return FetchResult(**data, from_cache=True)
 
         resp: httpx.Response | None = None
         for attempt in range(3):
@@ -115,7 +120,9 @@ class FetchSession:
                              headers={k.lower(): v for k, v in resp.headers.items()},
                              text=resp.text)
         if cpath and resp.status_code == 200:
-            cpath.write_text(result.model_dump_json(exclude={"from_cache"}), encoding="utf-8")
+            tmp = cpath.with_suffix(f".tmp-{threading.get_ident()}")
+            tmp.write_text(result.model_dump_json(exclude={"from_cache"}), encoding="utf-8")
+            os.replace(tmp, cpath)
         return result
 
     def prefetch(self, urls: list[str], max_concurrency: int = 4) -> None:

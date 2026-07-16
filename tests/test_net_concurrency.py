@@ -58,3 +58,34 @@ def test_throttle_thread_safe_still_spaces_same_host(tmp_path):
             assert elapsed >= 0.45        # 4 slots espaçados de 150ms = 3 gaps
     finally:
         srv.shutdown()
+
+
+def test_same_url_hammer_no_torn_cache(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    srv, base = _slow_server(0.01)
+    try:
+        url = f"{base}/same"
+        with FetchSession(cache_dir=tmp_path / "c", delay_ms=0) as s:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results = list(pool.map(lambda _: s.get(url), range(24)))
+        assert all(r.status == 200 and r.text == "/same" for r in results)
+    finally:
+        srv.shutdown()
+
+
+def test_corrupt_cache_entry_is_refetched(tmp_path):
+    import hashlib
+
+    srv, base = _slow_server(0.0)
+    try:
+        url = f"{base}/test-endpoint"
+        cache = tmp_path / "c"
+        with FetchSession(cache_dir=cache, delay_ms=0) as s:
+            s.get(url)
+            cfile = cache / (hashlib.sha256(url.encode()).hexdigest() + ".json")
+            cfile.write_text("{torn")
+            r = s.get(url)
+        assert r.status == 200 and not r.from_cache
+    finally:
+        srv.shutdown()
