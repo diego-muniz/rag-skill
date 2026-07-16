@@ -93,5 +93,33 @@ def validate(skill_dir: Path = typer.Argument(..., help="Skill directory")) -> N
     typer.secho("valid", fg="green")
 
 
+@app.command()
+def detect(
+    url: str = typer.Argument(..., help="Documentation site URL"),
+    api_version: str = typer.Option(None, "--api-version", help="vN | legacy | all"),
+    refresh: bool = typer.Option(False, "--refresh", help="Bypass HTTP cache"),
+    ignore_robots: bool = typer.Option(False, "--ignore-robots", help="Skip robots.txt checks"),
+) -> None:
+    """Probe a documentation site and print the extraction plan (no build)."""
+    from pathlib import Path as _Path
+
+    from rag_skill.detect import detect as run_detect
+    from rag_skill.net import FetchSession
+
+    with FetchSession(cache_dir=_Path(".ragskill-detect-cache"), refresh=refresh,
+                      respect_robots=not ignore_robots) as session:
+        plan = run_detect(url, session, api_version)
+    typer.echo(f"seed:     {plan.seed}")
+    typer.echo(f"platform: {plan.platform or '-'} (score {plan.platform_score})")
+    for c in plan.specs:
+        marker = "*" if c in plan.chosen_specs else " "
+        typer.echo(f"  spec {marker} {c.version_token or 'legacy':7} {c.operations:4} ops  {c.url}")
+    typer.echo(f"content:  {plan.content_adapter or '-'} ({plan.content_pages} pages)")
+    for note in plan.notes:
+        typer.secho(f"note: {note}", fg="yellow")
+    if not plan.chosen_specs and plan.content_adapter is None:
+        raise typer.Exit(EXIT_STRUCTURAL)
+
+
 if __name__ == "__main__":
     app()
