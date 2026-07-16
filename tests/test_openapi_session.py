@@ -44,3 +44,15 @@ def test_without_session_still_works(mini_spec_path, tmp_path):
     src = Source(id="s1", location=str(mini_spec_path), adapter="openapi")
     assert adapter.probe(src).score == 1.0
     assert len(adapter.ingest(src, Workspace(root=tmp_path / ".r"))) == 5
+
+
+def test_probe_robots_blocked_scores_zero(tmp_path, serve_dir):
+    site = tmp_path / "blocked"
+    site.mkdir()
+    (site / "robots.txt").write_text("User-agent: *\nDisallow: /\n")
+    (site / "spec.json").write_text('{"openapi": "3.0.3", "paths": {}}')
+    url = serve_dir(site)
+    with FetchSession(cache_dir=tmp_path / "c", delay_ms=0) as s:
+        r = OpenAPIAdapter(session=s).probe(
+            Source(id="s1", location=f"{url}/spec.json", adapter="openapi"))
+    assert r.score == 0.0

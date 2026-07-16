@@ -9,6 +9,7 @@ import jsonref
 import yaml
 
 from rag_skill.adapters.base import ProbeResult, RawDoc, Source, Workspace
+from rag_skill.net import FetchBlockedError
 
 if TYPE_CHECKING:
     from rag_skill.net import FetchSession
@@ -93,7 +94,7 @@ class OpenAPIAdapter:
     def probe(self, source: Source) -> ProbeResult:
         try:
             spec = _parse_spec(self._load(source.location))
-        except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL):
+        except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL, FetchBlockedError):
             spec = None
         if spec is None or _count_operations(spec) == 0:
             return ProbeResult(adapter=self.name, score=0.0)
