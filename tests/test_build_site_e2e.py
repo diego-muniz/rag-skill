@@ -27,6 +27,7 @@ def test_build_from_site_url(site_url, tmp_path, monkeypatch):
 
     guide_files = [f for f in lock["files"] if "/guides/" in f]
     assert len(guide_files) == 2
+    assert all(f.startswith("docs/guides/") for f in guide_files)  # módulo vem da seção do llms.txt
 
 
 def test_build_site_nothing_detected(tmp_path, serve_dir, monkeypatch):

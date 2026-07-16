@@ -42,7 +42,8 @@ def _guide_meta(raw: RawDoc) -> DocumentMeta:
     return DocumentMeta(
         id=slug, kind=classify_kind(raw), title=title,
         source_id=raw.source_id, source_url=raw.source_url,
-        section=raw.metadata.get("section"), filename=f"{slug}.md",
+        section=raw.metadata.get("section") or raw.metadata.get("section_label"),
+        filename=f"{slug}.md",
     )
 
 

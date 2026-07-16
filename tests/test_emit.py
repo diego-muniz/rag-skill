@@ -2,7 +2,7 @@ import json
 
 from rag_skill.adapters.base import Source, Workspace
 from rag_skill.adapters.openapi import OpenAPIAdapter
-from rag_skill.docset import sha256_text
+from rag_skill.docset import DocumentMeta, sha256_text
 from rag_skill.emit.skill import emit_skill
 from rag_skill.normalize import normalize
 from rag_skill.organize.fallback import fallback_module_map, fallback_skill_meta
@@ -60,3 +60,12 @@ def test_lockfile_hashes_match(mini_spec_path, tmp_path):
     for rel, digest in lock["files"].items():
         assert sha256_text((skill / rel).read_text()) == digest
     assert "SKILL.md" in lock["files"] and "accounts/POST-accounts.md" in lock["files"]
+
+
+def test_doc_link_no_double_guides_path():
+    from rag_skill.emit.skill import _doc_link
+
+    d = DocumentMeta(id="g", kind="guide", title="G", source_id="s1",
+                     source_url="https://x", filename="g.md")
+    assert _doc_link(d, "guides", True) == "guides/g.md"
+    assert _doc_link(d, "docs", True) == "docs/guides/g.md"
