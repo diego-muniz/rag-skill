@@ -33,12 +33,21 @@ class LlmsTxtAdapter:
     def ingest(self, source: Source, ws: Workspace) -> list[RawDoc]:
         skip = {s.lower() for s in source.options.get("skip_slugs", [])}
         platform = source.options.get("platform")
-        docs: list[RawDoc] = []
+        # Single pass: filter and build kept list, record dedup
+        kept, docs = [], []
         for entry in self._entries(source):
             slug = endpoint_slug_from_path(urlparse(entry.url).path)
             if slug and slug in skip:
                 ws.report.dedup_skipped.append(entry.url)
                 continue
+            kept.append(entry)
+        # Prefetch URLs (+ md variants for mintlify) before fetching
+        urls = [e.url for e in kept]
+        if platform == "mintlify":
+            urls += [u.rstrip("/") + ".md" for u in urls]
+        self.session.prefetch(urls)
+        # Fetch each kept entry
+        for entry in kept:
             try:
                 md, title, status = fetch_page_markdown(self.session, entry.url, platform)
             except FetchBlockedError as exc:

@@ -99,7 +99,13 @@ class CrawlAdapter:
         if paths:
             urls = list(dict.fromkeys(
                 origin + p for p in paths if p.startswith(prefix) or prefix == "/"))
+            # Prefetch URLs (+ md variants for mintlify) before fetching
+            prefetch_urls = list(urls)
+            if platform == "mintlify":
+                prefetch_urls += [u.rstrip("/") + ".md" for u in urls]
+            self.session.prefetch(prefetch_urls)
         else:
+            # BFS link discovery is inherently sequential; no prefetch here.
             urls = self._bfs_urls(source.location, prefix,
                                   max_depth=int(source.options.get("max_depth", 4)),
                                   max_pages=int(source.options.get("max_pages", 200)))
