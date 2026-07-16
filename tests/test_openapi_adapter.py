@@ -1,0 +1,101 @@
+from pathlib import Path
+
+from rag_skill.adapters.base import Source, Workspace
+from rag_skill.adapters.openapi import OpenAPIAdapter
+
+
+def _src(p: Path) -> Source:
+    return Source(id="s1", location=str(p), adapter="openapi")
+
+
+def test_probe_valid_spec(mini_spec_path):
+    r = OpenAPIAdapter().probe(_src(mini_spec_path))
+    assert r.score == 1.0
+    assert r.metadata["operations"] == 4
+    assert "https://api.example.com/v0" in r.metadata["servers"]
+
+
+def test_probe_invalid(tmp_path):
+    bad = tmp_path / "x.json"
+    bad.write_text('{"not": "openapi"}')
+    assert OpenAPIAdapter().probe(_src(bad)).score == 0.0
+
+
+def test_ingest_shapes(mini_spec_path, tmp_path):
+    ws = Workspace(root=tmp_path / ".ragskill")
+    docs = OpenAPIAdapter().ingest(_src(mini_spec_path), ws)
+    facts = [d for d in docs if d.raw_type == "openapi-facts"]
+    ops = [d for d in docs if d.raw_type == "openapi-operation"]
+    assert len(facts) == 1 and len(ops) == 4
+    assert facts[0].content["security_schemes"]["bearerAuth"]["scheme"] == "bearer"
+    create = next(o for o in ops if o.content["operation"]["operationId"] == "createAccount")
+    assert create.content["method"] == "POST"
+    # $ref resolvido: o schema do body tem as properties inline
+    body_schema = create.content["operation"]["requestBody"]["content"]["application/json"]["schema"]
+    assert "account_type" in body_schema["properties"]
+    assert create.source_url.endswith("#operation/createAccount")
+    assert (ws.raw_dir / "s1-openapi.json").exists()
+
+
+def test_probe_binary_file_scores_zero(tmp_path):
+    bad = tmp_path / "x.json"
+    bad.write_bytes(b"\xff\xfe\x00\x01")
+    assert OpenAPIAdapter().probe(_src(bad)).score == 0.0
+
+
+def test_yaml_spec_and_missing_operation_id(tmp_path):
+    spec = tmp_path / "spec.yaml"
+    spec.write_text(
+        "openapi: 3.0.3\n"
+        "info: {title: Y, version: '1.0'}\n"
+        "paths:\n"
+        "  /ping:\n"
+        "    get:\n"
+        "      summary: Ping\n"
+        "      responses: {'200': {description: OK}}\n"
+    )
+    adapter = OpenAPIAdapter()
+    assert adapter.probe(_src(spec)).score == 1.0
+    from rag_skill.adapters.base import Workspace
+    ws = Workspace(root=tmp_path / ".ragskill")
+    ops = [d for d in adapter.ingest(_src(spec), ws) if d.raw_type == "openapi-operation"]
+    assert len(ops) == 1
+    assert ops[0].source_url.endswith("#GET /ping")
+
+
+def test_rawdoc_content_is_pydantic_serializable(mini_spec_path, tmp_path):
+    from rag_skill.adapters.base import Workspace
+    ws = Workspace(root=tmp_path / ".ragskill")
+    docs = OpenAPIAdapter().ingest(_src(mini_spec_path), ws)
+    for d in docs:
+        d.model_dump_json()  # must not raise for any doc, including $ref-heavy ones
+
+
+def test_ingest_recursive_schema_does_not_crash(tmp_path):
+    import json as _json
+
+    spec = {
+        "openapi": "3.0.3",
+        "info": {"title": "R", "version": "1.0"},
+        "components": {"schemas": {"Node": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "children": {"type": "array",
+                             "items": {"$ref": "#/components/schemas/Node"}},
+            },
+        }}},
+        "paths": {"/nodes": {"get": {
+            "operationId": "listNodes", "summary": "List nodes",
+            "responses": {"200": {"description": "OK", "content": {"application/json": {
+                "schema": {"$ref": "#/components/schemas/Node"}}}}},
+        }}},
+    }
+    p = tmp_path / "rec.json"
+    p.write_text(_json.dumps(spec))
+    from rag_skill.adapters.base import Workspace
+    ws = Workspace(root=tmp_path / ".ragskill")
+    docs = OpenAPIAdapter().ingest(_src(p), ws)
+    assert len(docs) == 2  # facts + 1 op
+    for d in docs:
+        d.model_dump_json()  # must serialize without circular-reference errors
