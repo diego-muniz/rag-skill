@@ -140,8 +140,8 @@ def _responses_section(op: dict) -> str:
     return "\n".join(out) + "\n"
 
 
-def _curl_example(meta: DocumentMeta, op: dict, base_url: str | None, schemes: dict) -> str:
-    url = f"{base_url or 'https://<base-url>'}{meta.path}"
+def _curl_example(meta: DocumentMeta, op: dict, full_url: str | None, schemes: dict) -> str:
+    url = full_url or f"https://<base-url>{meta.path}"
     lines = [f"curl -X {meta.method} \\", f"  '{url}' \\"]
     if schemes:
         lines.append("  -H 'Authorization: Bearer <API_KEY>' \\")
@@ -203,5 +203,5 @@ def render_endpoint(meta: DocumentMeta, op_content: dict) -> str:
     if body:
         parts.append("\n" + body)
     parts.append("\n" + _responses_section(op))
-    parts.append("\n" + _curl_example(meta, op, meta.sandbox_url and (meta.sandbox_url[: -len(meta.path)] or None) or None, schemes))
+    parts.append("\n" + _curl_example(meta, op, meta.sandbox_url or meta.prod_url, schemes))
     return "".join(parts)

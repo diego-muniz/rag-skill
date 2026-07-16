@@ -71,3 +71,16 @@ def test_render_query_params(mini_spec_path, tmp_path):
     text = render_endpoint(meta, raw.content)
     assert "## Query Parameters" in text
     assert "`limit`" in text and "default: 100" in text
+
+
+def test_curl_uses_prod_url_when_no_sandbox():
+    from rag_skill.docset import DocumentMeta
+    meta = DocumentMeta(id="GET-widgets", kind="endpoint", title="List widgets",
+                        source_id="s1", source_url="https://x#GET /widgets",
+                        method="GET", path="/widgets", tag="W", filename="GET-widgets.md")
+    op_content = {"operation": {"summary": "List widgets", "responses": {"200": {"description": "OK"}}},
+                  "servers": [{"url": "https://api.example.com/v0", "description": "Production"}],
+                  "security_schemes": {}}
+    text = render_endpoint(meta, op_content)
+    assert "'https://api.example.com/v0/widgets'" in text
+    assert "<base-url>" not in text
