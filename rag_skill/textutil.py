@@ -1,0 +1,47 @@
+from __future__ import annotations
+
+import re
+import unicodedata
+
+
+def slugify(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    text = re.sub(r"[^a-z0-9]+", "-", text.lower())
+    return text.strip("-")
+
+
+def path_slug(path: str) -> str:
+    cleaned = re.sub(r"[{}]", "", path)
+    return slugify(cleaned.replace("/", "-").replace("_", "-"))
+
+
+def endpoint_filename(method: str, path: str, version_suffix: str | None = None) -> str:
+    suffix = f"--{version_suffix}" if version_suffix else ""
+    return f"{method.upper()}-{path_slug(path)}{suffix}.md"
+
+
+def _fm_value(value: object) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if value is None:
+        return "null"
+    s = str(value)
+    if re.search(r"[:#\[\]{}'\"]|^\s|\s$", s):
+        return '"' + s.replace('"', '\\"') + '"'
+    return s
+
+
+def front_matter(fields: dict) -> str:
+    lines = [f"{k}: {_fm_value(v)}" for k, v in fields.items()]
+    return "---\n" + "\n".join(lines) + "\n---\n"
+
+
+def set_front_matter_field(text: str, key: str, value: str) -> str:
+    m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+    if not m:
+        return front_matter({key: value}) + text
+    block = m.group(1)
+    line = f"{key}: {_fm_value(value)}"
+    pattern = re.compile(rf"^{re.escape(key)}:.*$", re.M)
+    block = pattern.sub(line, block) if pattern.search(block) else block + "\n" + line
+    return f"---\n{block}\n---\n" + text[m.end():]
