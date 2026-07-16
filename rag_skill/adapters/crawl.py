@@ -23,6 +23,14 @@ def _default_prefix(seed: str) -> str:
     return f"/{segments[0]}/" if len(segments) > 1 else "/"
 
 
+def _normalize(url: str) -> str:
+    url = url.split("#")[0]
+    parsed = urlparse(url)
+    path = parsed.path.rstrip("/") or "/"
+    query = f"?{parsed.query}" if parsed.query else ""
+    return f"{parsed.scheme}://{parsed.netloc}{path}{query}"
+
+
 class CrawlAdapter:
     name = "crawl"
     robots_policy = "honor"
@@ -54,7 +62,7 @@ class CrawlAdapter:
 
     def _bfs_urls(self, seed: str, prefix: str, max_depth: int, max_pages: int) -> list[str]:
         origin = _origin(seed)
-        queue: list[tuple[str, int]] = [(seed, 0)]
+        queue: list[tuple[str, int]] = [(_normalize(seed), 0)]
         seen: set[str] = set()
         out: list[str] = []
         while queue and len(out) < max_pages:
@@ -72,7 +80,7 @@ class CrawlAdapter:
             if depth >= max_depth:
                 continue
             for href in _HREF_RE.findall(resp.text):
-                nxt = urljoin(url, href).split("#")[0].rstrip("/") or urljoin(url, href)
+                nxt = _normalize(urljoin(url, href))
                 parsed = urlparse(nxt)
                 if (f"{parsed.scheme}://{parsed.netloc}" == origin
                         and parsed.path.startswith(prefix)
@@ -89,7 +97,8 @@ class CrawlAdapter:
 
         paths = self._sitemap_paths(source)
         if paths:
-            urls = [origin + p for p in paths if p.startswith(prefix) or prefix == "/"]
+            urls = list(dict.fromkeys(
+                origin + p for p in paths if p.startswith(prefix) or prefix == "/"))
         else:
             urls = self._bfs_urls(source.location, prefix,
                                   max_depth=int(source.options.get("max_depth", 4)),

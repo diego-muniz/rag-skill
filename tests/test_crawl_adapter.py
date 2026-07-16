@@ -46,3 +46,22 @@ def test_ingest_bfs_without_sitemap(tmp_path, serve_dir):
     with FetchSession(delay_ms=0) as s:
         docs = CrawlAdapter(s).ingest(_source(f"{url}/index.html"), ws)
     assert {d.source_url for d in docs} == {f"{url}/index.html", f"{url}/page-b"}
+
+
+def test_bfs_root_links_and_trailing_slash_dedup(tmp_path, serve_dir):
+    site = tmp_path / "rootlink"
+    (site / "sub").mkdir(parents=True)
+    (site / "index.html").write_text(
+        "<html><body><p>" + "Root page long text here. " * 15 +
+        '</p><a href="/sub/">sub</a></body></html>')
+    (site / "sub" / "index.html").write_text(
+        "<html><body><p>" + "Sub page long text here. " * 15 +
+        '</p><a href="/sub/">self</a><a href="/">root</a></body></html>')
+    url = serve_dir(site)
+    ws = Workspace(root=tmp_path / ".r")
+    with FetchSession(delay_ms=0) as s:
+        docs = CrawlAdapter(s).ingest(_source(f"{url}/"), ws)
+    urls = [d.source_url for d in docs]
+    assert len(urls) == len(set(urls))      # dedup por URL normalizada
+    assert f"{url}/sub" in urls             # link com barra final segue normalizado
+    assert f"{url}/" in urls                # raiz presente e nao duplicada
