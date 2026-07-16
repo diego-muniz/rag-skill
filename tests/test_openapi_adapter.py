@@ -35,3 +35,37 @@ def test_ingest_shapes(mini_spec_path, tmp_path):
     assert "account_type" in body_schema["properties"]
     assert create.source_url.endswith("#operation/createAccount")
     assert (ws.raw_dir / "s1-openapi.json").exists()
+
+
+def test_probe_binary_file_scores_zero(tmp_path):
+    bad = tmp_path / "x.json"
+    bad.write_bytes(b"\xff\xfe\x00\x01")
+    assert OpenAPIAdapter().probe(_src(bad)).score == 0.0
+
+
+def test_yaml_spec_and_missing_operation_id(tmp_path):
+    spec = tmp_path / "spec.yaml"
+    spec.write_text(
+        "openapi: 3.0.3\n"
+        "info: {title: Y, version: '1.0'}\n"
+        "paths:\n"
+        "  /ping:\n"
+        "    get:\n"
+        "      summary: Ping\n"
+        "      responses: {'200': {description: OK}}\n"
+    )
+    adapter = OpenAPIAdapter()
+    assert adapter.probe(_src(spec)).score == 1.0
+    from rag_skill.adapters.base import Workspace
+    ws = Workspace(root=tmp_path / ".ragskill")
+    ops = [d for d in adapter.ingest(_src(spec), ws) if d.raw_type == "openapi-operation"]
+    assert len(ops) == 1
+    assert ops[0].source_url.endswith("#GET /ping")
+
+
+def test_rawdoc_content_is_pydantic_serializable(mini_spec_path, tmp_path):
+    from rag_skill.adapters.base import Workspace
+    ws = Workspace(root=tmp_path / ".ragskill")
+    docs = OpenAPIAdapter().ingest(_src(mini_spec_path), ws)
+    for d in docs:
+        d.model_dump_json()  # must not raise for any doc, including $ref-heavy ones

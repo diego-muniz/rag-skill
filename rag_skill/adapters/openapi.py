@@ -54,7 +54,7 @@ class OpenAPIAdapter:
     def probe(self, source: Source) -> ProbeResult:
         try:
             spec = _parse_spec(_load_spec_text(source.location))
-        except (OSError, httpx.HTTPError):
+        except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL):
             spec = None
         if spec is None or _count_operations(spec) == 0:
             return ProbeResult(adapter=self.name, score=0.0)
@@ -76,7 +76,8 @@ class OpenAPIAdapter:
         spec = _parse_spec(text)
         if spec is None:
             raise ValueError(f"not a parseable OpenAPI spec: {source.location}")
-        resolved: dict = jsonref.replace_refs(spec, lazy_load=False)
+        # deep-convert to plain dict/list: jsonref proxies break pydantic serialization
+        resolved: dict = json.loads(json.dumps(jsonref.replace_refs(spec, lazy_load=False), default=lambda o: dict(o) if hasattr(o, 'items') else list(o) if hasattr(o, '__iter__') and not isinstance(o, (str, bytes)) else str(o)))
 
         servers = resolved.get("servers", [])
         schemes = resolved.get("components", {}).get("securitySchemes", {})
