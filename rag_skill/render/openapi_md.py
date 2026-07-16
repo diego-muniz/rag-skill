@@ -92,17 +92,24 @@ def classify_servers(servers: list[dict]) -> tuple[str | None, str | None]:
     return sandbox, prod
 
 
-def _field_reference(schema: dict, prefix: str = "") -> list[str]:
+def _field_reference(schema: dict, prefix: str = "", depth: int = 0) -> list[str]:
+    if not isinstance(schema, dict) or depth > 8:
+        return []
     rows = []
     required = set(schema.get("required", []))
-    for name, sub in schema.get("properties", {}).items():
+    props = schema.get("properties", {})
+    if not isinstance(props, dict):
+        return []
+    for name, sub in props.items():
+        if not isinstance(sub, dict):
+            continue
         rows.append(
             f"| `{prefix}{name}` | {'yes' if name in required else ''} "
             f"| `{sub.get('type', 'object')}` | {_constraints(sub)} "
             f"| {str(sub.get('description', '')).replace(chr(10), ' ')} |"
         )
         if sub.get("type") == "object" or "properties" in sub:
-            rows.extend(_field_reference(sub, prefix=f"{prefix}{name}."))
+            rows.extend(_field_reference(sub, prefix=f"{prefix}{name}.", depth=depth + 1))
     return rows
 
 

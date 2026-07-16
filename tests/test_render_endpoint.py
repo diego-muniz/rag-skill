@@ -84,3 +84,30 @@ def test_curl_uses_prod_url_when_no_sandbox():
     text = render_endpoint(meta, op_content)
     assert "'https://api.example.com/v0/widgets'" in text
     assert "<base-url>" not in text
+
+
+def test_render_mutually_recursive_schema(tmp_path):
+    import json as _json
+
+    spec = {"openapi": "3.0.3", "info": {"title": "R", "version": "1"},
+            "components": {"schemas": {
+                "A": {"type": "object", "properties": {
+                    "b": {"$ref": "#/components/schemas/B"},
+                    "self": {"$ref": "#/components/schemas/A"}}},
+                "B": {"type": "object", "properties": {
+                    "a": {"$ref": "#/components/schemas/A"}}}}},
+            "paths": {"/x": {"post": {
+                "operationId": "mk", "summary": "s",
+                "requestBody": {"content": {"application/json": {
+                    "schema": {"$ref": "#/components/schemas/A"}}}},
+                "responses": {"200": {"description": "OK"}}}}}}
+    p = tmp_path / "s.json"
+    p.write_text(_json.dumps(spec))
+    ws = Workspace(root=tmp_path / ".r")
+    docs = OpenAPIAdapter().ingest(Source(id="s1", location=str(p), adapter="openapi"), ws)
+    op = next(d for d in docs if d.raw_type == "openapi-operation")
+    meta = DocumentMeta(id="POST-x", kind="endpoint", title="s", source_id="s1",
+                        source_url=op.source_url, method="POST", path="/x",
+                        tag="T", filename="POST-x.md")
+    text = render_endpoint(meta, op.content)  # must not raise
+    assert "## Request Body" in text
