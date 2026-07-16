@@ -88,16 +88,22 @@ class FetchSession:
         cpath = self._cache_path(url)
         if cpath and cpath.exists() and not self.refresh:
             data = json.loads(cpath.read_text(encoding="utf-8"))
+            data.pop("from_cache", None)
             return FetchResult(**data, from_cache=True)
 
         resp: httpx.Response | None = None
         for attempt in range(3):
             self._throttle(url)
-            resp = self._client.get(url)
-            if resp.status_code not in _RETRY_STATUSES:
+            try:
+                resp = self._client.get(url)
+            except httpx.HTTPError:
+                resp = None
+            if resp is not None and resp.status_code not in _RETRY_STATUSES:
                 break
-            time.sleep(self.retry_base * (2 ** attempt))
-        assert resp is not None
+            if attempt < 2:
+                time.sleep(self.retry_base * (2 ** attempt))
+        if resp is None:
+            return FetchResult(url=url, status=0, headers={}, text="")
         result = FetchResult(url=str(resp.url), status=resp.status_code,
                              headers={k.lower(): v for k, v in resp.headers.items()},
                              text=resp.text)

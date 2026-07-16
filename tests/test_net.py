@@ -69,3 +69,31 @@ def test_retry_on_503(tmp_path):
         assert r.status == 200 and r.text == "ok" and hits["data"] == 2
     finally:
         srv.shutdown()
+
+
+def test_network_error_returns_status_zero():
+    import socket
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()  # nothing listening here anymore
+    with FetchSession(delay_ms=0, retry_base=0.01) as s:
+        r = s.get(f"http://127.0.0.1:{port}/x")
+    assert r.status == 0 and r.text == "" and not r.from_cache
+
+
+def test_cache_entry_with_stray_from_cache_key(site_url, tmp_path):
+    import hashlib
+
+    cache = tmp_path / "cache"
+    url = f"{site_url}/robots.txt"
+    with FetchSession(cache_dir=cache, delay_ms=0) as s:
+        s.get(url)
+    cfile = cache / (hashlib.sha256(url.encode()).hexdigest() + ".json")
+    data = json.loads(cfile.read_text())
+    data["from_cache"] = False
+    cfile.write_text(json.dumps(data))
+    with FetchSession(cache_dir=cache, delay_ms=0) as s:
+        r = s.get(url)
+    assert r.from_cache
