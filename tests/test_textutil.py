@@ -52,3 +52,9 @@ def test_set_front_matter_field_no_trailing_newline():
     out = set_front_matter_field("---\ntitle: X\n---", "module", "accounts")
     assert out.count("---") == 2
     assert "module: accounts" in out
+
+
+def test_set_front_matter_field_first():
+    doc = "---\ntitle: X\n---\n\n# Body\n"
+    out = set_front_matter_field(doc, "module", "accounts", first=True)
+    assert out.startswith("---\nmodule: accounts\ntitle: X\n")

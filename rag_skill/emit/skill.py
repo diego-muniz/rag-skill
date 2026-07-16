@@ -128,7 +128,7 @@ def emit_skill(ds: DocSet, mm: ModuleMap, meta: SkillMeta, ws: Workspace, out_di
     for doc in ds.documents:
         mod = mm.assignments[doc.id]
         text = (ws.documents_dir / doc.filename).read_text(encoding="utf-8")
-        text = set_front_matter_field(text, "module", mod)
+        text = set_front_matter_field(text, "module", mod, first=True)
         write(_doc_link(doc, mod, True), text)
 
     for module in mm.modules:

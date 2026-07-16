@@ -42,6 +42,7 @@ def test_emitted_docs_have_module(mini_spec_path, tmp_path):
     skill = _build(mini_spec_path, tmp_path)
     text = (skill / "accounts" / "POST-accounts.md").read_text()
     assert "module: accounts" in text
+    assert text.startswith("---\nmodule: accounts\n")
 
 
 def test_index_covers_all(mini_spec_path, tmp_path):

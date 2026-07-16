@@ -44,12 +44,17 @@ def front_matter(fields: dict) -> str:
     return "---\n" + "\n".join(lines) + "\n---\n"
 
 
-def set_front_matter_field(text: str, key: str, value: str) -> str:
+def set_front_matter_field(text: str, key: str, value: str, first: bool = False) -> str:
     m = re.match(r"^---\n(.*?)\n---(\n|$)", text, re.S)
     if not m:
         return front_matter({key: value}) + text
     block = m.group(1)
     line = f"{key}: {_fm_value(value)}"
     pattern = re.compile(rf"^{re.escape(key)}:.*$", re.M)
-    block = pattern.sub(line, block) if pattern.search(block) else block + "\n" + line
+    if pattern.search(block):
+        block = pattern.sub(line, block)
+    elif first:
+        block = line + "\n" + block
+    else:
+        block = block + "\n" + line
     return f"---\n{block}\n---\n" + text[m.end():]  # normalizes trailing newline after ---

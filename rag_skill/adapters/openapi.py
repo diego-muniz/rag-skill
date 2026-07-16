@@ -47,6 +47,31 @@ def _count_operations(spec: dict) -> int:
     )
 
 
+def _strip_refs(obj: Any, _active: set[int] | None = None) -> Any:
+    """Deep-convert jsonref proxies to plain dict/list, truncating reference cycles."""
+    if _active is None:
+        _active = set()
+    if isinstance(obj, dict):
+        oid = id(obj)
+        if oid in _active:
+            return {"$recursive": True}
+        _active.add(oid)
+        try:
+            return {k: _strip_refs(v, _active) for k, v in obj.items()}
+        finally:
+            _active.discard(oid)
+    if isinstance(obj, list):
+        oid = id(obj)
+        if oid in _active:
+            return []
+        _active.add(oid)
+        try:
+            return [_strip_refs(v, _active) for v in obj]
+        finally:
+            _active.discard(oid)
+    return obj
+
+
 class OpenAPIAdapter:
     name = "openapi"
     robots_policy = "honor"
@@ -76,8 +101,7 @@ class OpenAPIAdapter:
         spec = _parse_spec(text)
         if spec is None:
             raise ValueError(f"not a parseable OpenAPI spec: {source.location}")
-        # deep-convert to plain dict/list: jsonref proxies break pydantic serialization
-        resolved: dict = json.loads(json.dumps(jsonref.replace_refs(spec, lazy_load=False), default=lambda o: dict(o) if hasattr(o, 'items') else list(o) if hasattr(o, '__iter__') and not isinstance(o, (str, bytes)) else str(o)))
+        resolved: dict = _strip_refs(jsonref.replace_refs(spec, lazy_load=False))
 
         servers = resolved.get("servers", [])
         schemes = resolved.get("components", {}).get("securitySchemes", {})

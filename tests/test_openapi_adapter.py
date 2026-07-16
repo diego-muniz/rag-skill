@@ -69,3 +69,33 @@ def test_rawdoc_content_is_pydantic_serializable(mini_spec_path, tmp_path):
     docs = OpenAPIAdapter().ingest(_src(mini_spec_path), ws)
     for d in docs:
         d.model_dump_json()  # must not raise for any doc, including $ref-heavy ones
+
+
+def test_ingest_recursive_schema_does_not_crash(tmp_path):
+    import json as _json
+
+    spec = {
+        "openapi": "3.0.3",
+        "info": {"title": "R", "version": "1.0"},
+        "components": {"schemas": {"Node": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "children": {"type": "array",
+                             "items": {"$ref": "#/components/schemas/Node"}},
+            },
+        }}},
+        "paths": {"/nodes": {"get": {
+            "operationId": "listNodes", "summary": "List nodes",
+            "responses": {"200": {"description": "OK", "content": {"application/json": {
+                "schema": {"$ref": "#/components/schemas/Node"}}}}},
+        }}},
+    }
+    p = tmp_path / "rec.json"
+    p.write_text(_json.dumps(spec))
+    from rag_skill.adapters.base import Workspace
+    ws = Workspace(root=tmp_path / ".ragskill")
+    docs = OpenAPIAdapter().ingest(_src(p), ws)
+    assert len(docs) == 2  # facts + 1 op
+    for d in docs:
+        d.model_dump_json()  # must serialize without circular-reference errors
