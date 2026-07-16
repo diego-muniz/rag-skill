@@ -42,3 +42,23 @@ def test_skill_meta_fallback():
     assert len(meta.description) <= 1024
     assert "Bearer" in meta.auth_md or "bearer" in meta.auth_md
     assert meta.rules and meta.anti_patterns
+
+
+def test_skill_meta_description_keeps_todo_marker_when_long():
+    ds = DocSet(name="t", facts={"authSchemes": [], "servers": [], "apiVersions": [],
+                                 "counts": {"endpoint": 1, "guide": 0, "concept": 0}},
+                documents=[])
+    meta = fallback_skill_meta(ds, "x" * 700)
+    assert len(meta.description) <= 1024
+    assert meta.description.endswith("<!-- TODO: refine description -->")
+
+
+def test_module_slug_chained_collision_not_merged():
+    ds = DocSet(name="t", documents=[
+        _ep("GET-x", "Accounts s2", source_id="s9"),
+        _ep("GET-a", "Accounts", source_id="s1"),
+        _ep("GET-b", "Accounts", source_id="s2"),
+    ])
+    mm = fallback_module_map(ds)
+    assert len({m.slug for m in mm.modules}) == 3
+    assert mm.assignments["GET-x"] != mm.assignments["GET-b"]
