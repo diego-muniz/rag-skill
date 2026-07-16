@@ -107,3 +107,81 @@ def llm_module_map(provider: LLMProvider, ds: DocSet, ws: Workspace) -> ModuleMa
                         description=m.get("description", "")) for m in data["modules"]],
         assignments=dict(data["assignments"]),
     )
+
+
+SKILL_META_SCHEMA = {
+    "type": "object",
+    "required": ["description", "overviewMd", "authMd", "rules", "antiPatterns"],
+    "properties": {
+        "description": {"type": "string", "minLength": 50, "maxLength": 1024},
+        "overviewMd": {"type": "string"},
+        "authMd": {"type": "string"},
+        "rules": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "antiPatterns": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+    },
+}
+
+SKILL_META_PROMPT = """You are writing the SKILL.md metadata for an Agent Skill that mirrors
+API documentation. Read ./facts.json (auth schemes, servers, API versions, document counts)
+and the sample documents under ./samples/.
+
+Write ONLY a JSON file at ./out/skill-meta.json with this exact shape:
+{"description": "...", "overviewMd": "...", "authMd": "...",
+ "rules": ["..."], "antiPatterns": ["..."]}
+
+Hard rules:
+- description: starts with "Use when", max 1024 characters, written in English, and ends
+  with a list of trigger keywords in BOTH English and Portuguese (integration terms,
+  resource names, common phrasings a developer would type).
+- authMd: describe ONLY the authentication schemes present in facts.json — never mention
+  schemes that are not there.
+- overviewMd: 2-4 sentences, English.
+- rules and antiPatterns: 3-6 short imperative items each, faithful-first (copy schemas
+  exactly, always cite sourceUrl, never invent endpoints).
+Do not write any other file. Do not print JSON to stdout."""
+
+_AUTH_FACT_TYPES = {
+    ("http", "bearer"): "bearer",
+    ("http", "basic"): "basic",
+    ("oauth2", ""): "oauth",
+    ("apikey", ""): "api key",
+}
+_AUTH_MENTIONS = {"bearer": ["bearer"], "oauth": ["oauth"], "api key": ["api key", "apikey"],
+                  "basic": ["basic auth", "http basic", "basic authentication"]}
+
+
+def _auth_types_in_facts(facts: dict) -> set[str]:
+    types: set[str] = set()
+    for scheme in facts.get("authSchemes", []):
+        stype = str(scheme.get("type", "")).lower()
+        sub = str(scheme.get("scheme", "")).lower()
+        for (t, s), label in _AUTH_FACT_TYPES.items():
+            if stype == t and (s == "" or sub == s):
+                types.add(label)
+    return types
+
+
+def _validate_skill_meta(data: dict, facts: dict) -> str | None:
+    if "Use when" not in data["description"]:
+        return 'description must contain "Use when"'
+    allowed = _auth_types_in_facts(facts)
+    mentioned = {label for label, needles in _AUTH_MENTIONS.items()
+                 if any(n in data["authMd"].lower() for n in needles)}
+    orphan = mentioned - allowed
+    if orphan:
+        return (f"authMd mentions schemes not present in facts.json: {sorted(orphan)}; "
+                f"allowed: {sorted(allowed) or 'none'}")
+    return None
+
+
+def llm_skill_meta(provider: LLMProvider, ds: DocSet, ws: Workspace) -> SkillMeta:
+    inputs = {"facts.json": json.dumps(ds.facts, indent=2, ensure_ascii=False)}
+    for doc in ds.documents[:6]:
+        path = ws.documents_dir / doc.filename
+        if path.exists():
+            inputs[f"samples/{doc.filename}"] = path.read_text(encoding="utf-8")[:2000]
+    data = _run_stage(provider, ws, "skill-meta", SKILL_META_PROMPT, SKILL_META_SCHEMA,
+                      inputs, lambda d: _validate_skill_meta(d, ds.facts))
+    return SkillMeta(description=data["description"], overview_md=data["overviewMd"],
+                     auth_md=data["authMd"], rules=list(data["rules"]),
+                     anti_patterns=list(data["antiPatterns"]))
