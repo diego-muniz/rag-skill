@@ -24,12 +24,20 @@ class DetectPlan(BaseModel):
 def detect(seed_url: str, session: FetchSession, api_version: str | None = None) -> DetectPlan:
     plan = DetectPlan(seed=seed_url)
     seed_html, seed_headers = "", {}
+    seed_status: int | None = None
     try:
         seed = session.get(seed_url)
+        seed_status = seed.status
         if seed.status == 200:
             seed_html, seed_headers = seed.text, seed.headers
     except FetchBlockedError as exc:
         plan.notes.append(str(exc))
+
+    if seed_status == 0:
+        plan.notes.append(
+            "host unreachable (connection failed after retries) — skipping remaining probes; "
+            "check the URL/network, or use --adapter with a local source.")
+        return plan
 
     plan.platform, plan.platform_score = fingerprint(seed_headers, seed_html)
 

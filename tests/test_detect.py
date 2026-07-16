@@ -43,3 +43,19 @@ def test_detect_cli_nothing(tmp_path, serve_dir, monkeypatch):
     url = serve_dir(empty)
     result = runner.invoke(app, ["detect", f"{url}/index.html"])
     assert result.exit_code == 1
+
+
+def test_detect_dead_host_short_circuits():
+    import socket
+    import time
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()  # nothing listening anymore
+    t0 = time.monotonic()
+    with FetchSession(delay_ms=0, retry_base=0.01) as s:
+        plan = detect(f"http://127.0.0.1:{port}/docs", s)
+    assert time.monotonic() - t0 < 2.0
+    assert plan.chosen_specs == [] and plan.content_adapter is None
+    assert any("unreachable" in n for n in plan.notes)
