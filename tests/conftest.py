@@ -44,6 +44,11 @@ FAKE_COPILOT_SCRIPT = """#!/bin/sh
 if [ "$1" = "--version" ]; then echo "fake-copilot 1.0"; exit 0; fi
 case "${FAKE_COPILOT_MODE:-ok}" in
   ok)      mkdir -p out; cp "$FAKE_COPILOT_PAYLOAD" "out/${FAKE_COPILOT_OUT:?}";;
+  stage-aware)
+    mkdir -p out
+    if [ -f inventory.json ]; then cp "$FAKE_COPILOT_PAYLOAD_MODULE_MAP" out/module-map.json
+    elif [ -f facts.json ]; then cp "$FAKE_COPILOT_PAYLOAD_SKILL_META" out/skill-meta.json
+    fi;;
   garbage) mkdir -p out; printf 'not json{' > "out/${FAKE_COPILOT_OUT:?}";;
   hang)    sleep 30;;
   fail)    exit 1;;

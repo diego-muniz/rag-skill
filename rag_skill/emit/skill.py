@@ -110,7 +110,8 @@ def _index_md(ds: DocSet, mm: ModuleMap) -> str:
     return "\n".join(parts) + "\n"
 
 
-def emit_skill(ds: DocSet, mm: ModuleMap, meta: SkillMeta, ws: Workspace, out_dir: Path) -> Path:
+def emit_skill(ds: DocSet, mm: ModuleMap, meta: SkillMeta, ws: Workspace, out_dir: Path,
+               organize_info: dict | None = None) -> Path:
     skill_dir = out_dir if out_dir.name == ds.name else out_dir / ds.name
     skill_dir.mkdir(parents=True, exist_ok=True)
     files: dict[str, str] = {}
@@ -152,7 +153,7 @@ def emit_skill(ds: DocSet, mm: ModuleMap, meta: SkillMeta, ws: Workspace, out_di
         "name": ds.name,
         "generatedAt": dt.datetime.now(dt.timezone.utc).isoformat(),
         "sources": [p.model_dump() for p in ds.sources],
-        "organize": {"provider": "fallback"},
+        "organize": organize_info or {"provider": "fallback"},
         "moduleMap": mm.model_dump(),
         "files": files,
     }

@@ -28,6 +28,9 @@ def build(
     adapter: str = typer.Option(None, "--adapter", help="Force adapter: openapi|llmstxt|crawl"),
     api_version: str = typer.Option(None, "--api-version", help="vN | legacy | all"),
     no_llm: bool = typer.Option(False, "--no-llm", help="Skip LLM organization (fallback only)"),
+    require_llm: bool = typer.Option(False, "--require-llm",
+                                     help="Fail (exit 4) if the LLM provider is unavailable"),
+    model: str = typer.Option(None, "--model", help="LLM model override"),
     refresh: bool = typer.Option(False, "--refresh", help="Bypass HTTP cache"),
     ignore_robots: bool = typer.Option(False, "--ignore-robots", help="Skip robots.txt checks"),
     yes: bool = typer.Option(False, "--yes", help="Skip confirmation"),
@@ -48,6 +51,10 @@ def build(
     if not _NAME_RE.match(name) or len(name) > 64:
         typer.secho(f"invalid --name {name!r}: must be kebab-case [a-z0-9-], <=64 chars",
                     err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+
+    if no_llm and require_llm:
+        typer.secho("--no-llm and --require-llm are mutually exclusive", err=True, fg="red")
         raise typer.Exit(EXIT_USAGE)
 
     ws = Workspace(root=Path(f".ragskill-{name}"))
@@ -120,20 +127,47 @@ def build(
             typer.secho("structural failure: no documents ingested", err=True, fg="red")
             raise typer.Exit(EXIT_STRUCTURAL)
 
-        from rag_skill.organize.fallback import fallback_module_map, fallback_skill_meta
-
         ds = normalize(raw_docs, spec_sources + content_sources, name=name, ws=ws)
         counts = ds.facts["counts"]
         typer.echo(f"normalized: {counts['endpoint']} endpoints, "
                    f"{counts['guide']} guides, {counts['concept']} concepts")
 
-        mm = fallback_module_map(ds)
-        meta = fallback_skill_meta(ds, name)
+        mm = meta = None
+        organize_info: dict = {"provider": "fallback", "reason": "--no-llm"}
         if not no_llm:
-            typer.secho("note: LLM organize not available yet — using deterministic fallback",
-                        fg="yellow")
+            from rag_skill.organize.organizer import OrganizeError, llm_module_map, llm_skill_meta
+            from rag_skill.organize.provider import CopilotCLIProvider
 
-        skill_dir = emit_skill(ds, mm, meta, ws, out)
+            provider = CopilotCLIProvider(model=model)
+            if not provider.available():
+                if require_llm:
+                    typer.secho("error: --require-llm set but Copilot CLI is unavailable",
+                                err=True, fg="red")
+                    raise typer.Exit(EXIT_USAGE)
+                typer.secho("note: Copilot CLI unavailable — using deterministic fallback", fg="yellow")
+                organize_info = {"provider": "fallback", "reason": "copilot unavailable"}
+            else:
+                try:
+                    mm = llm_module_map(provider, ds, ws)
+                    meta = llm_skill_meta(provider, ds, ws)
+                    organize_info = {"provider": provider.name, "model": model or "default"}
+                except OrganizeError as exc:
+                    if require_llm:
+                        typer.secho(f"error: LLM organize failed: {exc}", err=True, fg="red")
+                        raise typer.Exit(EXIT_USAGE)
+                    typer.secho(f"note: LLM organize failed ({exc}) — using fallback", fg="yellow")
+                    mm = meta = None
+                    organize_info = {"provider": "fallback", "reason": str(exc)}
+
+        from rag_skill.organize.fallback import fallback_module_map, fallback_skill_meta
+
+        if mm is None:
+            mm = fallback_module_map(ds)
+        if meta is None:
+            meta = fallback_skill_meta(ds, name)
+        ws.report.organize = organize_info
+
+        skill_dir = emit_skill(ds, mm, meta, ws, out, organize_info=organize_info)
         errors, warnings = validate_skill(skill_dir)
         for w in warnings:
             typer.secho(f"warning: {w}", fg="yellow")
