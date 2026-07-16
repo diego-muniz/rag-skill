@@ -9,6 +9,8 @@ dependencies = [
     "pydantic>=2.7",
     "jsonref>=1.1",
     "PyYAML>=6.0",
+    "trafilatura>=1.9",
+    "markitdown>=0.1.2",
 ]
 
 [dependency-groups]

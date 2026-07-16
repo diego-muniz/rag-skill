@@ -1,0 +1,3 @@
+<!doctype html><html><head><title>Guide One</title></head><body><article>
+<h1>Guide One</h1><p>This guide explains how accounts work in the Mini API. It covers account creation, lifecycle and best practices for integrating with the accounts endpoints. Accounts are the core resource of the platform and everything else hangs off them.</p>
+<p>Use the reference section for exact schemas.</p></article></body></html>

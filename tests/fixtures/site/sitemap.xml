@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>http://site.local/docs/guide-one</loc></url>
+  <url><loc>http://site.local/docs/guide-two</loc></url>
+  <url><loc>http://site.local/reference/listaccounts</loc></url>
+</urlset>

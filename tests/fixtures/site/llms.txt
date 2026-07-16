@@ -1,0 +1,10 @@
+# Mini Docs
+
+## Docs
+
+- [Guide One](/docs/guide-one): First guide about accounts
+- [Guide Two](/docs/guide-two): Second guide about cards
+
+## Reference
+
+- [List accounts](/reference/listaccounts): Endpoint reference page
