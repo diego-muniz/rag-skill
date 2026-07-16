@@ -20,14 +20,22 @@ def endpoint_filename(method: str, path: str, version_suffix: str | None = None)
     return f"{method.upper()}-{path_slug(path)}{suffix}.md"
 
 
+_YAML_AMBIGUOUS = {"true", "false", "yes", "no", "on", "off", "null", "~", ""}
+
+
 def _fm_value(value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if value is None:
         return "null"
     s = str(value)
-    if re.search(r"[:#\[\]{}'\"]|^\s|\s$", s):
-        return '"' + s.replace('"', '\\"') + '"'
+    needs_quoting = (
+        re.search(r"[:#\[\]{}'\"\\]|^\s|\s$", s)
+        or s.lower() in _YAML_AMBIGUOUS
+        or re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", s)
+    )
+    if needs_quoting:
+        return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
     return s
 
 
@@ -37,11 +45,11 @@ def front_matter(fields: dict) -> str:
 
 
 def set_front_matter_field(text: str, key: str, value: str) -> str:
-    m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+    m = re.match(r"^---\n(.*?)\n---(\n|$)", text, re.S)
     if not m:
         return front_matter({key: value}) + text
     block = m.group(1)
     line = f"{key}: {_fm_value(value)}"
     pattern = re.compile(rf"^{re.escape(key)}:.*$", re.M)
     block = pattern.sub(line, block) if pattern.search(block) else block + "\n" + line
-    return f"---\n{block}\n---\n" + text[m.end():]
+    return f"---\n{block}\n---\n" + text[m.end():]  # normalizes trailing newline after ---

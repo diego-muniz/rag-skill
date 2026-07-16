@@ -38,3 +38,17 @@ def test_set_front_matter_field_inserts_and_replaces():
     out2 = set_front_matter_field(out, "module", "cards")
     assert "module: cards" in out2 and "module: accounts" not in out2
     assert out2.count("---") == 2
+
+
+def test_front_matter_quotes_yaml_ambiguous_values():
+    import yaml
+
+    fm = front_matter({"flag": "no", "status": "on", "code": "3.0", "win": "C:\\temp"})
+    parsed = yaml.safe_load(fm.strip().strip("-"))
+    assert parsed == {"flag": "no", "status": "on", "code": "3.0", "win": "C:\\temp"}
+
+
+def test_set_front_matter_field_no_trailing_newline():
+    out = set_front_matter_field("---\ntitle: X\n---", "module", "accounts")
+    assert out.count("---") == 2
+    assert "module: accounts" in out
