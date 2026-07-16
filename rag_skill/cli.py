@@ -51,9 +51,9 @@ def build(
         raise typer.Exit(EXIT_USAGE)
 
     ws = Workspace(root=Path(f".ragskill-{name}"))
-    openapi = OpenAPIAdapter()
     session = FetchSession(cache_dir=ws.cache_dir, refresh=refresh,
                            respect_robots=not ignore_robots)
+    openapi = OpenAPIAdapter(session=session)
 
     spec_sources: list[Source] = []
     content_sources: list[Source] = []
