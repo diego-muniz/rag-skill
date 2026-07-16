@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import threading
 import time
 import urllib.robotparser
 from pathlib import Path
@@ -38,7 +40,8 @@ class FetchSession:
         self._client = httpx.Client(timeout=timeout, follow_redirects=True,
                                     headers={"User-Agent": user_agent})
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
-        self._last_hit: dict[str, float] = {}
+        self._next_slot: dict[str, float] = {}
+        self._lock = threading.Lock()
         if cache_dir:
             cache_dir.mkdir(parents=True, exist_ok=True)
 
@@ -53,18 +56,21 @@ class FetchSession:
 
     def _robots_for(self, url: str) -> urllib.robotparser.RobotFileParser | None:
         origin = "{0.scheme}://{0.netloc}".format(urlparse(url))
-        if origin not in self._robots:
-            rp = urllib.robotparser.RobotFileParser()
-            try:
-                resp = self._client.get(f"{origin}/robots.txt")
-                if resp.status_code == 200:
-                    rp.parse(resp.text.splitlines())
-                    self._robots[origin] = rp
-                else:
-                    self._robots[origin] = None  # sem robots => tudo permitido
-            except httpx.HTTPError:
-                self._robots[origin] = None
-        return self._robots[origin]
+        with self._lock:
+            if origin in self._robots:
+                return self._robots[origin]
+        rp = urllib.robotparser.RobotFileParser()
+        parsed = None
+        try:
+            resp = self._client.get(f"{origin}/robots.txt")
+            if resp.status_code == 200:
+                rp.parse(resp.text.splitlines())
+                parsed = rp
+        except httpx.HTTPError:
+            parsed = None
+        with self._lock:
+            self._robots.setdefault(origin, parsed)
+            return self._robots[origin]
 
     def _cache_path(self, url: str) -> Path | None:
         if not self.cache_dir:
@@ -73,11 +79,13 @@ class FetchSession:
 
     def _throttle(self, url: str) -> None:
         host = urlparse(url).netloc
-        elapsed = time.monotonic() - self._last_hit.get(host, 0.0)
-        wait = self.delay_ms / 1000.0 - elapsed
+        with self._lock:
+            now = time.monotonic()
+            slot = max(self._next_slot.get(host, now), now)
+            self._next_slot[host] = slot + self.delay_ms / 1000.0
+        wait = slot - time.monotonic()
         if wait > 0:
             time.sleep(wait)
-        self._last_hit[host] = time.monotonic()
 
     def get(self, url: str) -> FetchResult:
         if self.respect_robots:
@@ -87,9 +95,13 @@ class FetchSession:
 
         cpath = self._cache_path(url)
         if cpath and cpath.exists() and not self.refresh:
-            data = json.loads(cpath.read_text(encoding="utf-8"))
-            data.pop("from_cache", None)
-            return FetchResult(**data, from_cache=True)
+            try:
+                data = json.loads(cpath.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                data = None  # torn/corrupt cache entry: refetch below
+            if data is not None:
+                data.pop("from_cache", None)
+                return FetchResult(**data, from_cache=True)
 
         resp: httpx.Response | None = None
         for attempt in range(3):
@@ -108,5 +120,22 @@ class FetchSession:
                              headers={k.lower(): v for k, v in resp.headers.items()},
                              text=resp.text)
         if cpath and resp.status_code == 200:
-            cpath.write_text(result.model_dump_json(exclude={"from_cache"}), encoding="utf-8")
+            tmp = cpath.with_suffix(f".tmp-{threading.get_ident()}")
+            tmp.write_text(result.model_dump_json(exclude={"from_cache"}), encoding="utf-8")
+            os.replace(tmp, cpath)
         return result
+
+    def prefetch(self, urls: list[str], max_concurrency: int = 4) -> None:
+        """Warm the disk cache concurrently. No-op without cache_dir."""
+        if not self.cache_dir or not urls:
+            return
+        from concurrent.futures import ThreadPoolExecutor
+
+        def _one(url: str) -> None:
+            try:
+                self.get(url)
+            except FetchBlockedError:
+                pass
+
+        with ThreadPoolExecutor(max_workers=max_concurrency) as pool:
+            list(pool.map(_one, dict.fromkeys(urls)))

@@ -99,7 +99,13 @@ class CrawlAdapter:
         if paths:
             urls = list(dict.fromkeys(
                 origin + p for p in paths if p.startswith(prefix) or prefix == "/"))
+            # Prefetch URLs (+ md variants for mintlify) before fetching
+            prefetch_urls = list(urls)
+            if platform == "mintlify":
+                prefetch_urls += [u.rstrip("/") + ".md" for u in urls]
+            self.session.prefetch(prefetch_urls)
         else:
+            # BFS link discovery is inherently sequential; no prefetch here.
             urls = self._bfs_urls(source.location, prefix,
                                   max_depth=int(source.options.get("max_depth", 4)),
                                   max_pages=int(source.options.get("max_pages", 200)))
@@ -108,12 +114,15 @@ class CrawlAdapter:
         for url in urls:
             slug = endpoint_slug_from_path(urlparse(url).path)
             if slug and slug in skip:
+                ws.report.dedup_skipped.append(url)
                 continue
             try:
-                md, title = fetch_page_markdown(self.session, url, platform)
-            except FetchBlockedError:
+                md, title, status = fetch_page_markdown(self.session, url, platform)
+            except FetchBlockedError as exc:
+                ws.report.notes.append(str(exc))
                 continue
             if not md:
+                ws.report.fetch_failures.append({"url": url, "status": status, "stage": self.name})
                 continue
             docs.append(RawDoc(raw_type="html-page", source_id=source.id, source_url=url,
                                content=md, metadata={"title": title}))

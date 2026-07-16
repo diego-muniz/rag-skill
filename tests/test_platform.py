@@ -25,13 +25,13 @@ def test_md_variant_valid_rules():
 
 def test_fetch_page_markdown_uses_md_variant(site_url, tmp_path):
     with FetchSession(cache_dir=tmp_path / "c", delay_ms=0) as s:
-        md, title = fetch_page_markdown(s, f"{site_url}/docs/guide-one", "mintlify")
+        md, title, _ = fetch_page_markdown(s, f"{site_url}/docs/guide-one", "mintlify")
     assert md.startswith("# Guide One")
     assert title == "Guide One"
 
 
 def test_fetch_page_markdown_falls_back_to_html(site_url, tmp_path):
     with FetchSession(cache_dir=tmp_path / "c", delay_ms=0) as s:
-        md, title = fetch_page_markdown(s, f"{site_url}/docs/guide-one", None)  # sem plataforma
+        md, title, _ = fetch_page_markdown(s, f"{site_url}/docs/guide-one", None)  # sem plataforma
     assert "accounts" in md.lower()
     assert title == "Guide One"

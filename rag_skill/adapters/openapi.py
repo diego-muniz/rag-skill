@@ -2,13 +2,17 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import jsonref
 import yaml
 
 from rag_skill.adapters.base import ProbeResult, RawDoc, Source, Workspace
+from rag_skill.net import FetchBlockedError
+
+if TYPE_CHECKING:
+    from rag_skill.net import FetchSession
 
 _HTTP_METHODS = ("get", "put", "post", "delete", "patch", "head", "options", "trace")
 
@@ -76,10 +80,21 @@ class OpenAPIAdapter:
     name = "openapi"
     robots_policy = "honor"
 
+    def __init__(self, session: FetchSession | None = None) -> None:
+        self.session = session
+
+    def _load(self, location: str) -> str:
+        if self.session is not None and location.startswith(("http://", "https://")):
+            resp = self.session.get(location)
+            if resp.status != 200:
+                raise OSError(f"HTTP {resp.status} fetching {location}")
+            return resp.text
+        return _load_spec_text(location)
+
     def probe(self, source: Source) -> ProbeResult:
         try:
-            spec = _parse_spec(_load_spec_text(source.location))
-        except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL):
+            spec = _parse_spec(self._load(source.location))
+        except (OSError, ValueError, httpx.HTTPError, httpx.InvalidURL, FetchBlockedError):
             spec = None
         if spec is None or _count_operations(spec) == 0:
             return ProbeResult(adapter=self.name, score=0.0)
@@ -96,7 +111,7 @@ class OpenAPIAdapter:
         )
 
     def ingest(self, source: Source, ws: Workspace) -> list[RawDoc]:
-        text = _load_spec_text(source.location)
+        text = self._load(source.location)
         (ws.raw_dir / f"{source.id}-openapi.json").write_text(text, encoding="utf-8")
         spec = _parse_spec(text)
         if spec is None:
