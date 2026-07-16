@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -51,3 +52,23 @@ def test_nonzero_exit_raises(fake_copilot, tmp_path):
     fake_copilot("fail")
     with pytest.raises(ProviderCallError):
         _call(CopilotCLIProvider(), tmp_path)
+
+
+def test_timeout_kills_process_group(fake_copilot, tmp_path, monkeypatch):
+    import subprocess as sp
+
+    # hang mode that forks a grandchild writing a marker after 3s
+    marker = tmp_path / "grandchild-ran"
+    bin_dir = tmp_path / "fakebin2"
+    bin_dir.mkdir()
+    script = bin_dir / "copilot"
+    script.write_text(
+        "#!/bin/sh\n"
+        f'( sleep 3; touch "{marker}" ) &\n'
+        "sleep 30\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{tmp_path}")
+    with pytest.raises(ProviderCallError, match="timeout"):
+        _call(CopilotCLIProvider(timeout=1.0), tmp_path)
+    time.sleep(3.5)
+    assert not marker.exists()  # grupo inteiro morto: o grandchild nao sobreviveu

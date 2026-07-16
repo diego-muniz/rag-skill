@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 from pathlib import Path
 from typing import Protocol
@@ -52,14 +53,22 @@ class CopilotCLIProvider:
         if self.model:
             cmd += ["--model", self.model]
         try:
-            proc = subprocess.run(cmd, cwd=call_dir, capture_output=True,
-                                  stdin=subprocess.DEVNULL, timeout=self.timeout)
-        except subprocess.TimeoutExpired as exc:
-            raise ProviderCallError(f"timeout after {self.timeout}s") from exc
-        except (FileNotFoundError, OSError) as exc:
+            proc = subprocess.Popen(cmd, cwd=call_dir, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                    start_new_session=True)
+        except OSError as exc:
             raise ProviderCallError(str(exc)) from exc
+        try:
+            _, stderr_bytes = proc.communicate(timeout=self.timeout)
+        except subprocess.TimeoutExpired as exc:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)  # kill the whole process group (tool helpers too)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+            proc.wait()
+            raise ProviderCallError(f"timeout after {self.timeout}s") from exc
         if proc.returncode != 0:
-            stderr = proc.stderr.decode(errors="replace")[-500:]
+            stderr = stderr_bytes.decode(errors="replace")[-500:]
             raise ProviderCallError(f"exit {proc.returncode}: {stderr}")
         if not expect.exists():
             raise ProviderCallError(f"expected output file not written: {expect.name}")
