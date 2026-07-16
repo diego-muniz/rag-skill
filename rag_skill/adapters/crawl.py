@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+import re
+from urllib.parse import urljoin, urlparse
+
+from rag_skill.adapters.base import ProbeResult, RawDoc, Source, Workspace
+from rag_skill.adapters.platform import fetch_page_markdown
+from rag_skill.convert import html_to_text
+from rag_skill.net import FetchBlockedError, FetchSession
+from rag_skill.webindex import endpoint_slug_from_path, parse_sitemap
+
+_HREF_RE = re.compile(r'href=["\']([^"\'#]+)["\']', re.I)
+_BINARY_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".css", ".js", ".svg", ".ico", ".pdf", ".zip")
+
+
+def _origin(url: str) -> str:
+    return "{0.scheme}://{0.netloc}".format(urlparse(url))
+
+
+def _default_prefix(seed: str) -> str:
+    path = urlparse(seed).path
+    segments = [s for s in path.split("/") if s]
+    return f"/{segments[0]}/" if len(segments) > 1 else "/"
+
+
+class CrawlAdapter:
+    name = "crawl"
+    robots_policy = "honor"
+
+    def __init__(self, session: FetchSession) -> None:
+        self.session = session
+
+    def _sitemap_paths(self, source: Source) -> list[str]:
+        try:
+            resp = self.session.get(f"{_origin(source.location)}/sitemap.xml")
+        except FetchBlockedError:
+            return []
+        if resp.status != 200:
+            return []
+        return [urlparse(loc).path for loc in parse_sitemap(resp.text)]
+
+    def probe(self, source: Source) -> ProbeResult:
+        paths = self._sitemap_paths(source)
+        if paths:
+            return ProbeResult(adapter=self.name, score=0.7,
+                               metadata={"pages": len(paths), "via": "sitemap"})
+        try:
+            seed = self.session.get(source.location)
+        except FetchBlockedError:
+            return ProbeResult(adapter=self.name, score=0.0)
+        if seed.status == 200 and len(html_to_text(seed.text)) >= 200:
+            return ProbeResult(adapter=self.name, score=0.5, metadata={"via": "links"})
+        return ProbeResult(adapter=self.name, score=0.0)
+
+    def _bfs_urls(self, seed: str, prefix: str, max_depth: int, max_pages: int) -> list[str]:
+        origin = _origin(seed)
+        queue: list[tuple[str, int]] = [(seed, 0)]
+        seen: set[str] = set()
+        out: list[str] = []
+        while queue and len(out) < max_pages:
+            url, depth = queue.pop(0)
+            if url in seen:
+                continue
+            seen.add(url)
+            try:
+                resp = self.session.get(url)
+            except FetchBlockedError:
+                continue
+            if resp.status != 200:
+                continue
+            out.append(url)
+            if depth >= max_depth:
+                continue
+            for href in _HREF_RE.findall(resp.text):
+                nxt = urljoin(url, href).split("#")[0].rstrip("/") or urljoin(url, href)
+                parsed = urlparse(nxt)
+                if (f"{parsed.scheme}://{parsed.netloc}" == origin
+                        and parsed.path.startswith(prefix)
+                        and not parsed.path.lower().endswith(_BINARY_SUFFIXES)
+                        and nxt not in seen):
+                    queue.append((nxt, depth + 1))
+        return out
+
+    def ingest(self, source: Source, ws: Workspace) -> list[RawDoc]:
+        prefix = source.options.get("scope_prefix") or _default_prefix(source.location)
+        skip = {s.lower() for s in source.options.get("skip_slugs", [])}
+        platform = source.options.get("platform")
+        origin = _origin(source.location)
+
+        paths = self._sitemap_paths(source)
+        if paths:
+            urls = [origin + p for p in paths if p.startswith(prefix) or prefix == "/"]
+        else:
+            urls = self._bfs_urls(source.location, prefix,
+                                  max_depth=int(source.options.get("max_depth", 4)),
+                                  max_pages=int(source.options.get("max_pages", 200)))
+
+        docs: list[RawDoc] = []
+        for url in urls:
+            slug = endpoint_slug_from_path(urlparse(url).path)
+            if slug and slug in skip:
+                continue
+            try:
+                md, title = fetch_page_markdown(self.session, url, platform)
+            except FetchBlockedError:
+                continue
+            if not md:
+                continue
+            docs.append(RawDoc(raw_type="html-page", source_id=source.id, source_url=url,
+                               content=md, metadata={"title": title}))
+        return docs
