@@ -1,10 +1,16 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
+
+
+def _new_report():
+    from rag_skill.report import BuildReport
+
+    return BuildReport()
 
 RawType = Literal["openapi-operation", "openapi-facts", "html-page", "pdf-section", "md-file"]
 
@@ -33,6 +39,7 @@ class ProbeResult(BaseModel):
 @dataclass
 class Workspace:
     root: Path
+    report: "BuildReport" = field(default_factory=lambda: _new_report())
 
     def _dir(self, name: str) -> Path:
         d = self.root / name

@@ -34,13 +34,13 @@ def md_variant_valid(md_text: str, html: str) -> bool:
     return len(md_text) >= 0.7 * len(reference)
 
 
-def fetch_page_markdown(session: FetchSession, url: str, platform: str | None) -> tuple[str, str]:
+def fetch_page_markdown(session: FetchSession, url: str, platform: str | None) -> tuple[str, str, int]:
     page = session.get(url)
     html = page.text if page.status == 200 else ""
     if platform == "mintlify":
         variant = session.get(url.rstrip("/") + ".md")
         if variant.status == 200 and md_variant_valid(variant.text, html):
             md = variant.text.strip()
-            return md, extract_title(md) or extract_title(html)
+            return md, extract_title(md) or extract_title(html), page.status
     md = html_to_markdown(html, url=url)
-    return md, extract_title(html) or extract_title(md)
+    return md, extract_title(html) or extract_title(md), page.status

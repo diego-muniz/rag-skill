@@ -37,12 +37,15 @@ class LlmsTxtAdapter:
         for entry in self._entries(source):
             slug = endpoint_slug_from_path(urlparse(entry.url).path)
             if slug and slug in skip:
+                ws.report.dedup_skipped.append(entry.url)
                 continue
             try:
-                md, title = fetch_page_markdown(self.session, entry.url, platform)
-            except FetchBlockedError:
+                md, title, status = fetch_page_markdown(self.session, entry.url, platform)
+            except FetchBlockedError as exc:
+                ws.report.notes.append(str(exc))
                 continue
             if not md:
+                ws.report.fetch_failures.append({"url": entry.url, "status": status, "stage": self.name})
                 continue
             docs.append(RawDoc(raw_type="md-file", source_id=source.id, source_url=entry.url,
                                content=md,

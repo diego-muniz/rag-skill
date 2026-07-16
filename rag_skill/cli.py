@@ -65,82 +65,87 @@ def build(
         return f"s{sid}"
 
     try:
-        for loc in sources:
-            is_url = loc.startswith(("http://", "https://"))
-            if adapter in ("llmstxt", "crawl") and is_url:
-                content_sources.append(Source(id=_next_id(), location=loc, adapter=adapter))
-                continue
-            direct = openapi.probe(Source(id="probe", location=loc, adapter="openapi"))
-            if direct.score == 1.0:
-                spec_sources.append(Source(id=_next_id(), location=loc, adapter="openapi"))
-                continue
-            if not is_url:
-                typer.secho(f"structural failure: {loc} is not a parseable OpenAPI spec "
-                            f"(local html/pdf sources land in a later release)", err=True, fg="red")
-                raise typer.Exit(EXIT_STRUCTURAL)
+        try:
+            for loc in sources:
+                is_url = loc.startswith(("http://", "https://"))
+                if adapter in ("llmstxt", "crawl") and is_url:
+                    content_sources.append(Source(id=_next_id(), location=loc, adapter=adapter))
+                    continue
+                direct = openapi.probe(Source(id="probe", location=loc, adapter="openapi"))
+                if direct.score == 1.0:
+                    spec_sources.append(Source(id=_next_id(), location=loc, adapter="openapi"))
+                    continue
+                if not is_url:
+                    typer.secho(f"structural failure: {loc} is not a parseable OpenAPI spec "
+                                f"(local html/pdf sources land in a later release)", err=True, fg="red")
+                    raise typer.Exit(EXIT_STRUCTURAL)
 
-            plan = run_detect(loc, session, api_version)
-            typer.echo(f"[detect] platform={plan.platform or '-'} "
-                       f"specs={len(plan.specs)} content={plan.content_adapter or '-'} "
-                       f"({plan.content_pages} pages)")
-            for note in plan.notes:
-                typer.secho(f"note: {note}", fg="yellow")
-            if not plan.chosen_specs and plan.content_adapter is None:
-                typer.secho("structural failure: nothing extractable detected at "
-                            f"{loc} — see notes above", err=True, fg="red")
-                raise typer.Exit(EXIT_STRUCTURAL)
-            if not yes and not typer.confirm("Proceed with this plan?", default=True):
-                raise typer.Exit(EXIT_USAGE)
-            for cand in plan.chosen_specs:
-                spec_sources.append(Source(id=_next_id(), location=cand.url, adapter="openapi"))
-            if plan.content_adapter:
-                content_sources.append(Source(
-                    id=_next_id(), location=loc, adapter=plan.content_adapter,
-                    options={"platform": plan.platform}))
+                plan = run_detect(loc, session, api_version)
+                typer.echo(f"[detect] platform={plan.platform or '-'} "
+                           f"specs={len(plan.specs)} content={plan.content_adapter or '-'} "
+                           f"({plan.content_pages} pages)")
+                for note in plan.notes:
+                    typer.secho(f"note: {note}", fg="yellow")
+                if not plan.chosen_specs and plan.content_adapter is None:
+                    typer.secho("structural failure: nothing extractable detected at "
+                                f"{loc} — see notes above", err=True, fg="red")
+                    raise typer.Exit(EXIT_STRUCTURAL)
+                if not yes and not typer.confirm("Proceed with this plan?", default=True):
+                    raise typer.Exit(EXIT_USAGE)
+                for cand in plan.chosen_specs:
+                    spec_sources.append(Source(id=_next_id(), location=cand.url, adapter="openapi"))
+                if plan.content_adapter:
+                    content_sources.append(Source(
+                        id=_next_id(), location=loc, adapter=plan.content_adapter,
+                        options={"platform": plan.platform}))
 
-        raw_docs = []
-        for src in spec_sources:
-            raw_docs.extend(openapi.ingest(src, ws))
+            raw_docs = []
+            for src in spec_sources:
+                raw_docs.extend(openapi.ingest(src, ws))
 
-        skip_slugs = sorted({
-            _re.sub(r"[^a-z0-9]", "", (d.content["operation"].get("operationId") or "").lower())
-            for d in raw_docs
-            if d.raw_type == "openapi-operation" and d.content["operation"].get("operationId")
-        } - {""})
+            skip_slugs = sorted({
+                _re.sub(r"[^a-z0-9]", "", (d.content["operation"].get("operationId") or "").lower())
+                for d in raw_docs
+                if d.raw_type == "openapi-operation" and d.content["operation"].get("operationId")
+            } - {""})
 
-        content_adapters = {"llmstxt": LlmsTxtAdapter(session), "crawl": CrawlAdapter(session)}
-        for src in content_sources:
-            src.options.setdefault("skip_slugs", skip_slugs)
-            raw_docs.extend(content_adapters[src.adapter].ingest(src, ws))
+            content_adapters = {"llmstxt": LlmsTxtAdapter(session), "crawl": CrawlAdapter(session)}
+            for src in content_sources:
+                src.options.setdefault("skip_slugs", skip_slugs)
+                raw_docs.extend(content_adapters[src.adapter].ingest(src, ws))
+        finally:
+            session.close()
+
+        if not raw_docs:
+            typer.secho("structural failure: no documents ingested", err=True, fg="red")
+            raise typer.Exit(EXIT_STRUCTURAL)
+
+        from rag_skill.organize.fallback import fallback_module_map, fallback_skill_meta
+
+        ds = normalize(raw_docs, spec_sources + content_sources, name=name, ws=ws)
+        counts = ds.facts["counts"]
+        typer.echo(f"normalized: {counts['endpoint']} endpoints, "
+                   f"{counts['guide']} guides, {counts['concept']} concepts")
+
+        mm = fallback_module_map(ds)
+        meta = fallback_skill_meta(ds, name)
+        if not no_llm:
+            typer.secho("note: LLM organize not available yet — using deterministic fallback",
+                        fg="yellow")
+
+        skill_dir = emit_skill(ds, mm, meta, ws, out)
+        errors, warnings = validate_skill(skill_dir)
+        for w in warnings:
+            typer.secho(f"warning: {w}", fg="yellow")
+        if errors:
+            for e in errors:
+                typer.secho(f"error: {e}", err=True, fg="red")
+            raise typer.Exit(EXIT_VALIDATION)
+
+        ws.report.counts = dict(ds.facts["counts"])
+        typer.secho(f"skill written to {skill_dir}", fg="green")
     finally:
-        session.close()
-
-    if not raw_docs:
-        typer.secho("structural failure: no documents ingested", err=True, fg="red")
-        raise typer.Exit(EXIT_STRUCTURAL)
-
-    from rag_skill.organize.fallback import fallback_module_map, fallback_skill_meta
-
-    ds = normalize(raw_docs, spec_sources + content_sources, name=name, ws=ws)
-    counts = ds.facts["counts"]
-    typer.echo(f"normalized: {counts['endpoint']} endpoints, "
-               f"{counts['guide']} guides, {counts['concept']} concepts")
-
-    mm = fallback_module_map(ds)
-    meta = fallback_skill_meta(ds, name)
-    if not no_llm:
-        typer.secho("note: LLM organize not available yet — using deterministic fallback",
-                    fg="yellow")
-
-    skill_dir = emit_skill(ds, mm, meta, ws, out)
-    errors, warnings = validate_skill(skill_dir)
-    for w in warnings:
-        typer.secho(f"warning: {w}", fg="yellow")
-    if errors:
-        for e in errors:
-            typer.secho(f"error: {e}", err=True, fg="red")
-        raise typer.Exit(EXIT_VALIDATION)
-    typer.secho(f"skill written to {skill_dir}", fg="green")
+        ws.report.write(ws.root / "build-report.json")
 
 
 @app.command()
