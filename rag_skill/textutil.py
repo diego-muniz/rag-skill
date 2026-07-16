@@ -30,7 +30,7 @@ def _fm_value(value: object) -> str:
         return "null"
     s = str(value)
     needs_quoting = (
-        re.search(r"[:#\[\]{}'\"\\]|^\s|\s$", s)
+        re.search(r"[:#\[\]{}'\"\\]|^\s|\s$|^/", s)
         or s.lower() in _YAML_AMBIGUOUS
         or re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", s)
     )
