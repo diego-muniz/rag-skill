@@ -1,0 +1,84 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Mini Synctera API", "version": "0.9.0" },
+  "servers": [
+    { "url": "https://api-sandbox.example.com/v0", "description": "Sandbox" },
+    { "url": "https://api.example.com/v0", "description": "Production" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "api_key" }
+    },
+    "schemas": {
+      "Account": {
+        "type": "object",
+        "required": ["account_type"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid", "example": "f81d4fae-7dec-11d0-a765-00a0c91e6bf6" },
+          "account_type": { "type": "string", "enum": ["CHECKING", "SAVINGS"] },
+          "nickname": { "type": "string", "maxLength": 50 }
+        }
+      }
+    }
+  },
+  "security": [{ "bearerAuth": [] }],
+  "tags": [
+    { "name": "Accounts" },
+    { "name": "Cards" }
+  ],
+  "paths": {
+    "/accounts": {
+      "get": {
+        "operationId": "listAccounts",
+        "tags": ["Accounts"],
+        "summary": "List accounts",
+        "parameters": [
+          { "name": "limit", "in": "query", "required": false,
+            "schema": { "type": "integer", "default": 100 }, "description": "Page size" }
+        ],
+        "responses": { "200": { "description": "OK", "content": { "application/json": {
+          "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Account" } } } } } }
+      },
+      "post": {
+        "operationId": "createAccount",
+        "tags": ["Accounts"],
+        "summary": "Create an account",
+        "description": "Creates an account. Account holder must be ACCEPTED.",
+        "parameters": [
+          { "name": "Idempotency-Key", "in": "header", "required": false,
+            "schema": { "type": "string" }, "description": "Retry-safe key" }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/Account" } } } },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": {
+            "schema": { "$ref": "#/components/schemas/Account" } } } },
+          "400": { "description": "Bad request" }
+        }
+      }
+    },
+    "/cards/{card_id}": {
+      "get": {
+        "operationId": "getCard",
+        "tags": ["Cards"],
+        "summary": "Get card",
+        "parameters": [
+          { "name": "card_id", "in": "path", "required": true,
+            "schema": { "type": "string", "format": "uuid" }, "description": "Card id" }
+        ],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "delete": {
+        "operationId": "deleteCard",
+        "tags": ["Cards"],
+        "summary": "Delete card (legacy)",
+        "deprecated": true,
+        "parameters": [
+          { "name": "card_id", "in": "path", "required": true,
+            "schema": { "type": "string" }, "description": "Card id" }
+        ],
+        "responses": { "204": { "description": "Deleted" } }
+      }
+    }
+  }
+}
