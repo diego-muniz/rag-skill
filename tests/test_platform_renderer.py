@@ -50,3 +50,15 @@ def test_renderer_failure_degrades_to_plain_md(tmp_path, serve_dir):
     # não deve lançar — degrada para o md do shell (vazio, dado o casco sem conteúdo)
     assert md == ""
     assert status == 200
+
+
+def test_shell_page_without_renderer_returns_empty(tmp_path, serve_dir):
+    site = tmp_path / "shell"
+    site.mkdir()
+    (site / "robots.txt").write_text("User-agent: *\nAllow: /\n")
+    (site / "page").write_text('<html><body><div id="root">Loading...</div>'
+                               '<script>fetch("/x")</script></body></html>')
+    url = serve_dir(site)
+    with FetchSession(cache_dir=tmp_path / "c", delay_ms=0) as s:
+        md, title, status = fetch_page_markdown(s, f"{url}/page", None)   # sem renderer
+    assert md == ""              # casca vira vazio, não "Loading..."

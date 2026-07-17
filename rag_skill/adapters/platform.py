@@ -55,4 +55,6 @@ def fetch_page_markdown(session: FetchSession, url: str, platform: str | None,
             if len(rendered_md) > len(md):
                 md = rendered_md
                 html = rendered.html
+    if is_probably_spa(html) and len(md.strip()) < 50:
+        return "", extract_title(html) or extract_title(md), page.status
     return md, extract_title(html) or extract_title(md), page.status
