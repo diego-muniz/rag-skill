@@ -158,3 +158,50 @@ def make_git_repo(tmp_path):
         return repo
 
     return _make
+
+
+@pytest.fixture
+def fake_fis():
+    import json as _json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    SWAGGERS = {
+        "guid-cust": {"openapi": "3.0.3", "info": {"title": "Customer", "version": "v2"},
+                      "servers": [{"url": "https://acc.example.com/rest/horizon/customer/v2"}],
+                      "paths": {"/customers": {"get": {"operationId": "listCustomers",
+                                "summary": "List customers", "tags": ["Customer"],
+                                "responses": {"200": {"description": "OK"}}}}}},
+    }
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            auth = self.headers.get("x-anonymous-authorization", "")
+            if "CC-MARKETPLACE-UI" not in _decode(auth):
+                self.send_response(401); self.end_headers(); return
+            if self.path.startswith("/fisccp/api/apisbytag/"):
+                body = _json.dumps({"apis": [{"group": "customer", "version": "v2",
+                                              "guid": "guid-cust"}]}).encode()
+            elif self.path.startswith("/fisccp/api/swagger/"):
+                guid = self.path.split("/fisccp/api/swagger/")[1].split("?")[0]
+                body = _json.dumps(SWAGGERS.get(guid, {})).encode()
+            else:
+                self.send_response(404); self.end_headers(); return
+            self.send_response(200); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body))); self.end_headers()
+            self.wfile.write(body)
+
+    def _decode(auth: str) -> str:
+        import base64
+        tok = auth.replace("Bearer ", "").strip()
+        try:
+            return base64.urlsafe_b64decode(tok + "=" * (-len(tok) % 4)).decode()
+        except Exception:
+            return ""
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
