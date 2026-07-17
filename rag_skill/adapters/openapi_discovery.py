@@ -30,7 +30,7 @@ def _token_of(url: str) -> str | None:
     return f"v{m.group(1) or m.group(2)}"
 
 
-def discover_specs(seed_url: str, session: FetchSession, seed_html: str = "") -> list[SpecCandidate]:
+def discover_specs(seed_url: str, session: FetchSession, seed_html: str = "", xhr_json=None) -> list[SpecCandidate]:
     origin = "{0.scheme}://{0.netloc}".format(urlparse(seed_url))
     urls = [origin + p for p in _COMMON_PATHS]
     urls += [urljoin(seed_url, u) for u in _HTML_SPEC_RE.findall(seed_html)]
@@ -54,6 +54,15 @@ def discover_specs(seed_url: str, session: FetchSession, seed_html: str = "") ->
                                  info_version=str(info.get("version", "")),
                                  operations=_count_operations(spec),
                                  title=info.get("title", "")))
+    for i, blob in enumerate(xhr_json or []):
+        if isinstance(blob, dict) and ("openapi" in blob or "swagger" in blob) \
+                and isinstance(blob.get("paths"), dict) and blob["paths"]:
+            # spec exposto via XHR — registrado, ingestão por XHR é melhoria futura
+            out.append(SpecCandidate(url=f"{seed_url}#xhr-{i}",
+                                     version_token=None,
+                                     info_version=str(blob.get("info", {}).get("version", "")),
+                                     operations=len(blob["paths"]),
+                                     title=str(blob.get("info", {}).get("title", "XHR spec"))))
     return out
 
 

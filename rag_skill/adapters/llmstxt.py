@@ -12,8 +12,9 @@ class LlmsTxtAdapter:
     name = "llmstxt"
     robots_policy = "honor"
 
-    def __init__(self, session: FetchSession) -> None:
+    def __init__(self, session: FetchSession, renderer=None) -> None:
         self.session = session
+        self.renderer = renderer
 
     def _entries(self, source: Source):
         origin = "{0.scheme}://{0.netloc}".format(urlparse(source.location))
@@ -49,7 +50,7 @@ class LlmsTxtAdapter:
         # Fetch each kept entry
         for entry in kept:
             try:
-                md, title, status = fetch_page_markdown(self.session, entry.url, platform)
+                md, title, status = fetch_page_markdown(self.session, entry.url, platform, renderer=self.renderer)
             except FetchBlockedError as exc:
                 ws.report.notes.append(str(exc))
                 continue

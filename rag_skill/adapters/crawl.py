@@ -35,8 +35,9 @@ class CrawlAdapter:
     name = "crawl"
     robots_policy = "honor"
 
-    def __init__(self, session: FetchSession) -> None:
+    def __init__(self, session: FetchSession, renderer=None) -> None:
         self.session = session
+        self.renderer = renderer
 
     def _sitemap_paths(self, source: Source) -> list[str]:
         try:
@@ -117,7 +118,7 @@ class CrawlAdapter:
                 ws.report.dedup_skipped.append(url)
                 continue
             try:
-                md, title, status = fetch_page_markdown(self.session, url, platform)
+                md, title, status = fetch_page_markdown(self.session, url, platform, renderer=self.renderer)
             except FetchBlockedError as exc:
                 ws.report.notes.append(str(exc))
                 continue
