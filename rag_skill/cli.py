@@ -324,6 +324,28 @@ def setup(component: str = typer.Argument(..., help="Component to set up: pdf"))
 
 
 @app.command()
+def update(
+    skill_dir: Path = typer.Argument(..., help="Installed skill directory to rebuild"),
+    force: bool = typer.Option(False, "--force", help="Overwrite/delete hand-edited files"),
+    reorganize: bool = typer.Option(False, "--reorganize", help="Recompute module map"),
+) -> None:
+    """Incrementally rebuild a skill from its lockfile sources."""
+    from rag_skill.update import update_skill
+
+    if not (skill_dir / "ragskill.lock.json").exists():
+        typer.secho(f"error: {skill_dir} has no ragskill.lock.json", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+    result = update_skill(skill_dir, force=force, reorganize=reorganize)
+    for kind in ("added", "changed", "removed", "preserved"):
+        for rel in result[kind]:
+            color = {"added": "green", "changed": "cyan", "removed": "red",
+                     "preserved": "yellow"}[kind]
+            typer.secho(f"  {kind:9} {rel}", fg=color)
+    typer.secho(f"update complete: {sum(len(v) for v in result.values())} files affected",
+                fg="green")
+
+
+@app.command()
 def install(
     skill_dir: Path = typer.Argument(..., help="Skill directory to install"),
     target: str = typer.Option(..., "--target", help="repo|repo-claude|copilot|claude|all"),
