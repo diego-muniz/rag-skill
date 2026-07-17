@@ -128,3 +128,33 @@ def make_pdf(tmp_path):
         return out
 
     return _make
+
+
+@pytest.fixture
+def make_git_repo(tmp_path):
+    def _make() -> Path:
+        import subprocess
+
+        repo = tmp_path / "srcrepo"
+        repo.mkdir()
+        (repo / "openapi.yaml").write_text(
+            "openapi: 3.0.3\n"
+            "info: {title: Pix API, version: '2.0'}\n"
+            "servers: [{url: 'https://pix.example.com/api/v2'}]\n"
+            "paths:\n"
+            "  /cob/{txid}:\n"
+            "    put:\n"
+            "      operationId: putCob\n"
+            "      summary: Criar cobranca\n"
+            "      tags: [Cob]\n"
+            "      parameters: [{name: txid, in: path, required: true, schema: {type: string}}]\n"
+            "      responses: {'201': {description: Created}}\n")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "intro.md").write_text("# Pix API Intro\n\nHow the API works.\n")
+        for cmd in (["git", "init", "-q"], ["git", "add", "."],
+                    ["git", "-c", "user.email=t@t", "-c", "user.name=t",
+                     "commit", "-qm", "init"]):
+            subprocess.run(cmd, cwd=repo, check=True, capture_output=True)
+        return repo
+
+    return _make
