@@ -6,9 +6,28 @@ import pytest
 from rag_skill.adapters.base import Source, Workspace
 from rag_skill.adapters.fis_codeconnect import (
     FisCodeConnectAdapter,
+    _catalog_entries,
     anon_token,
+    catalog_body,
     parse_tag,
 )
+
+
+def test_catalog_body_templated_from_tag():
+    body = catalog_body("HORIZON-REST")
+    prod = body["selectedCatalogProductsModel"]["products"][0]
+    assert prod["tagName"] == "HORIZON-REST-group" and prod["name"] == "HORIZON-REST"
+
+
+def test_catalog_entries_flattens_available_versions():
+    # shape REAL: cada api tem context version-less + availableVersions (guids v1)
+    catalog = {"productApiModelList": [{"apiList": {"list": [
+        {"id": "g2", "name": "Acct", "version": "v2", "context": "/rest/horizon/acct",
+         "availableVersions": [{"version": "v1", "id": "g1"}]}]}}]}
+    rows = _catalog_entries(catalog)
+    assert len(rows) == 2                                   # v2 principal + v1 alternativa
+    assert {(r["guid"], r["version"]) for r in rows} == {("g2", "v2"), ("g1", "v1")}
+    assert all(r["context"] == "/rest/horizon/acct" for r in rows)  # mesmo context version-less
 
 
 def test_anon_token_shape():
@@ -43,7 +62,7 @@ def test_ingest_via_fake(fake_fis, tmp_path):
     assert len(ops) == 1
     assert ops[0].content["operation"]["operationId"] == "listCustomers"
     assert "app/apigroup/HORIZON-REST" in ops[0].source_url
-    assert src.options["recipe_version"] == "fis-anon-v1"
+    assert src.options["recipe_version"] == "fis-anon-v2"
 
 
 def test_ingest_fast_fail_on_401(fake_fis, tmp_path, monkeypatch):
