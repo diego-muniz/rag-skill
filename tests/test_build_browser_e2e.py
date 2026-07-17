@@ -64,7 +64,7 @@ def test_build_spa_with_fake_renderer_via_monkeypatch(tmp_path, serve_dir, monke
             return RenderedPage(url=u, html="<article><h1>Doc P1</h1><p>" +
                                 "Rendered doc body. " * 20 + "</p></article>")
 
-    monkeypatch.setattr(climod, "_make_renderer", lambda mode: FakeRenderer())
+    monkeypatch.setattr(climod, "_make_renderer", lambda mode: (FakeRenderer(), None))
     result = runner.invoke(app, ["build", f"{url}/index.html", "--name", "spa2-docs",
                                  "--out", str(tmp_path / "out"), "--no-llm", "--yes",
                                  "--browser", "auto"])

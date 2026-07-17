@@ -72,8 +72,7 @@ def build(
         typer.secho("--no-llm and --require-llm are mutually exclusive", err=True, fg="red")
         raise typer.Exit(EXIT_USAGE)
 
-    _made = _make_renderer(browser)
-    renderer, browser_err = _made if isinstance(_made, tuple) else (_made, None)
+    renderer, browser_err = _make_renderer(browser)
     if browser_err is not None:
         typer.secho(f"error: {browser_err}", err=True, fg="red")
         raise typer.Exit(EXIT_USAGE)
