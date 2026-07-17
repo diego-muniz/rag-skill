@@ -19,7 +19,8 @@ def _hash_file(path: Path) -> str:
 
 def reconcile(new_dir: Path, skill_dir: Path, lock_files: dict[str, str], force: bool) -> dict:
     result = {"added": [], "changed": [], "removed": [], "preserved": []}
-    new_files = {p.relative_to(new_dir).as_posix() for p in new_dir.rglob("*") if p.is_file()}
+    new_files = {p.relative_to(new_dir).as_posix() for p in new_dir.rglob("*")
+                 if p.is_file() and p.name != "ragskill.lock.json"}
 
     for rel in sorted(new_files):
         src, dst = new_dir / rel, skill_dir / rel
@@ -37,6 +38,8 @@ def reconcile(new_dir: Path, skill_dir: Path, lock_files: dict[str, str], force:
             result["changed"].append(rel)
 
     for rel in sorted(lock_files):
+        if rel == "ragskill.lock.json":
+            continue
         if rel in new_files:
             continue
         dst = skill_dir / rel

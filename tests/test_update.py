@@ -62,3 +62,13 @@ def test_update_cli(tmp_path):
     skill, _ = _build(SPEC_V1, "svc4-docs", tmp_path)
     result = runner.invoke(app, ["update", str(skill)])
     assert result.exit_code == 0
+
+
+def test_update_does_not_report_lockfile(tmp_path):
+    skill, _ = _build(SPEC_V1, "svc5-docs", tmp_path)
+    result = update_skill(skill, force=False)
+    all_reported = result["added"] + result["changed"] + result["removed"] + result["preserved"]
+    assert "ragskill.lock.json" not in all_reported     # lockfile gerido à parte, fora do diff
+    # e uma segunda rodada idempotente não reporta nada
+    result2 = update_skill(skill, force=False)
+    assert sum(len(v) for v in result2.values()) == 0
