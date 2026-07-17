@@ -91,3 +91,70 @@ def fake_renderer():
         return _Fake(pages)
 
     return _make
+
+
+@pytest.fixture
+def make_pdf(tmp_path):
+    def _make() -> Path:
+        from fpdf import FPDF
+
+        pdf = FPDF()
+        pdf.add_page()
+        pdf.set_margins(15, 15, 15)
+
+        def h1(t):
+            pdf.set_font("Courier", "B", 16)
+            pdf.cell(0, 10, t, new_x="LMARGIN", new_y="NEXT")
+
+        def h2(t):
+            pdf.set_font("Courier", "B", 13)
+            pdf.cell(0, 8, t, new_x="LMARGIN", new_y="NEXT")
+
+        def body(t):
+            pdf.set_font("Courier", "", 11)
+            pdf.multi_cell(0, 6, t)
+
+        h1("1. Introducao")
+        body("Este manual descreve os padroes de iniciacao do pagamento instantaneo. " * 2)
+        h2("1.1. Escopo")
+        body("O escopo cobre QR Codes, payloads e fluxos de cobranca imediata. " * 2)
+        pdf.add_page()
+        h1("ANEXO I - Conceitos de Negocio")
+        body("Conceitos fundamentais do arranjo de pagamentos e seus participantes. " * 2)
+        h2("2.1. Cobranca")
+        body("A cobranca imediata possui campos obrigatorios como txid e valor. " * 2)
+        out = tmp_path / "manual.pdf"
+        pdf.output(str(out))
+        return out
+
+    return _make
+
+
+@pytest.fixture
+def make_git_repo(tmp_path):
+    def _make() -> Path:
+        import subprocess
+
+        repo = tmp_path / "srcrepo"
+        repo.mkdir()
+        (repo / "openapi.yaml").write_text(
+            "openapi: 3.0.3\n"
+            "info: {title: Pix API, version: '2.0'}\n"
+            "servers: [{url: 'https://pix.example.com/api/v2'}]\n"
+            "paths:\n"
+            "  /cob/{txid}:\n"
+            "    put:\n"
+            "      operationId: putCob\n"
+            "      summary: Criar cobranca\n"
+            "      tags: [Cob]\n"
+            "      parameters: [{name: txid, in: path, required: true, schema: {type: string}}]\n"
+            "      responses: {'201': {description: Created}}\n")
+        (repo / "docs").mkdir()
+        (repo / "docs" / "intro.md").write_text("# Pix API Intro\n\nHow the API works.\n")
+        for cmd in (["git", "init", "-q"], ["git", "add", "."],
+                    ["git", "-c", "user.email=t@t", "-c", "user.name=t",
+                     "commit", "-qm", "init"]):
+            subprocess.run(cmd, cwd=repo, check=True, capture_output=True)
+        return repo
+
+    return _make

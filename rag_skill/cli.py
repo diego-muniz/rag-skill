@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import httpx
 import typer
 
 app = typer.Typer(help="Turn documentation sources into Agent Skills.", no_args_is_help=True)
@@ -15,6 +16,8 @@ EXIT_VALIDATION = 3
 EXIT_USAGE = 4
 
 _BROWSER_MODES = {"auto", "on", "off"}
+
+_PDF_ENGINES = {"auto", "docling", "poppler"}
 
 
 @app.callback()
@@ -52,6 +55,8 @@ def build(
     refresh: bool = typer.Option(False, "--refresh", help="Bypass HTTP cache"),
     ignore_robots: bool = typer.Option(False, "--ignore-robots", help="Skip robots.txt checks"),
     browser: str = typer.Option("auto", "--browser", help="SPA rendering: auto|on|off"),
+    pdf_engine: str = typer.Option("auto", "--pdf-engine", help="PDF engine: auto|docling|poppler"),
+    include: list[str] = typer.Option(None, "--include", help="Glob(s) for git repo sources"),
     yes: bool = typer.Option(False, "--yes", help="Skip confirmation"),
 ) -> None:
     """Build an Agent Skill from documentation sources."""
@@ -59,8 +64,11 @@ def build(
 
     from rag_skill.adapters.base import Source, Workspace
     from rag_skill.adapters.crawl import CrawlAdapter
+    from rag_skill.adapters.gitrepo import GitRepoAdapter
     from rag_skill.adapters.llmstxt import LlmsTxtAdapter
+    from rag_skill.adapters.localfiles import LocalFilesAdapter
     from rag_skill.adapters.openapi import OpenAPIAdapter
+    from rag_skill.adapters.pdf import PdfAdapter
     from rag_skill.detect import detect as run_detect
     from rag_skill.emit.skill import emit_skill
     from rag_skill.emit.validate import validate_skill
@@ -81,6 +89,11 @@ def build(
         typer.secho(f"error: {browser_err}", err=True, fg="red")
         raise typer.Exit(EXIT_USAGE)
 
+    if pdf_engine not in _PDF_ENGINES:
+        typer.secho(f"invalid --pdf-engine {pdf_engine!r}: must be one of auto|docling|poppler",
+                    err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+
     ws = Workspace(root=Path(f".ragskill-{name}"))
     session = FetchSession(cache_dir=ws.cache_dir, refresh=refresh,
                            respect_robots=not ignore_robots)
@@ -99,6 +112,21 @@ def build(
     try:
         try:
             for loc in sources:
+                path_like = Path(loc)
+                if loc.lower().endswith(".pdf"):
+                    spec_sources.append(Source(id=_next_id(), location=loc, adapter="pdf"))
+                    continue
+                if path_like.is_dir():
+                    kind = "gitrepo" if (path_like / ".git").exists() else "localfiles"
+                    spec_sources.append(Source(id=_next_id(), location=loc, adapter=kind,
+                                               options={"include": list(include)} if include else {}))
+                    continue
+                if loc.startswith("git+") or re.search(r"github\.com|gitlab\.com|\.git$", loc):
+                    spec_sources.append(Source(
+                        id=_next_id(), location=loc.removeprefix("git+"), adapter="gitrepo",
+                        options={"include": list(include)} if include else {}))
+                    continue
+
                 is_url = loc.startswith(("http://", "https://"))
                 if adapter in ("llmstxt", "crawl") and is_url:
                     content_sources.append(Source(id=_next_id(), location=loc, adapter=adapter))
@@ -108,8 +136,8 @@ def build(
                     spec_sources.append(Source(id=_next_id(), location=loc, adapter="openapi"))
                     continue
                 if not is_url:
-                    typer.secho(f"structural failure: {loc} is not a parseable OpenAPI spec "
-                                f"(local html/pdf sources land in a later release)", err=True, fg="red")
+                    typer.secho(f"structural failure: {loc} is not a parseable OpenAPI spec, "
+                                f"PDF, directory or git repo", err=True, fg="red")
                     raise typer.Exit(EXIT_STRUCTURAL)
 
                 plan = run_detect(loc, session, api_version, renderer=renderer)
@@ -132,9 +160,20 @@ def build(
                         options={"platform": plan.platform}))
                     detected_pages += plan.content_pages
 
+            spec_adapters = {
+                "openapi": openapi,
+                "pdf": PdfAdapter(session=session, engine=pdf_engine),
+                "gitrepo": GitRepoAdapter(),
+                "localfiles": LocalFilesAdapter(),
+            }
             raw_docs = []
             for src in spec_sources:
-                raw_docs.extend(openapi.ingest(src, ws))
+                try:
+                    raw_docs.extend(spec_adapters[src.adapter].ingest(src, ws))
+                except (ValueError, OSError, httpx.HTTPError) as exc:
+                    typer.secho(f"structural failure ingesting {src.location}: {exc}",
+                                err=True, fg="red")
+                    raise typer.Exit(EXIT_STRUCTURAL)
 
             skip_slugs = sorted({
                 _re.sub(r"[^a-z0-9]", "", (d.content["operation"].get("operationId") or "").lower())
@@ -264,6 +303,24 @@ def detect(
         typer.secho(f"note: {note}", fg="yellow")
     if not plan.chosen_specs and plan.content_adapter is None:
         raise typer.Exit(EXIT_STRUCTURAL)
+
+
+@app.command()
+def setup(component: str = typer.Argument(..., help="Component to set up: pdf")) -> None:
+    """Pre-download optional components (docling models for PDF)."""
+    if component != "pdf":
+        typer.secho(f"unknown component {component!r} (available: pdf)", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+    from rag_skill.adapters.pdf_engine import docling_available
+
+    if not docling_available():
+        typer.secho("docling is not installed. Install with: uv pip install 'rag-skill[pdf]'",
+                    err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+    from docling.document_converter import DocumentConverter
+
+    DocumentConverter()  # triggers model download on first use
+    typer.secho("docling ready (models cached)", fg="green")
 
 
 if __name__ == "__main__":
