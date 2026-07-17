@@ -67,3 +67,14 @@ def test_invalid_pdf_engine_exits_4(make_pdf, tmp_path, monkeypatch):
                                  "--out", str(tmp_path / "o"), "--no-llm", "--yes",
                                  "--pdf-engine", "popler"])
     assert result.exit_code == 4
+
+
+def test_missing_pdf_path_clean_error(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["build", str(tmp_path / "nope.pdf"), "--name", "x-docs",
+                                 "--out", str(tmp_path / "o"), "--no-llm", "--yes",
+                                 "--pdf-engine", "poppler"])
+    assert result.exit_code == 1
+    assert "structural failure" in result.output
+    # deve ser mensagem limpa, não traceback
+    assert "Traceback" not in result.output

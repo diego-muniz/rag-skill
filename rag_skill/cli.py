@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import httpx
 import typer
 
 app = typer.Typer(help="Turn documentation sources into Agent Skills.", no_args_is_help=True)
@@ -169,7 +170,7 @@ def build(
             for src in spec_sources:
                 try:
                     raw_docs.extend(spec_adapters[src.adapter].ingest(src, ws))
-                except ValueError as exc:
+                except (ValueError, OSError, httpx.HTTPError) as exc:
                     typer.secho(f"structural failure ingesting {src.location}: {exc}",
                                 err=True, fg="red")
                     raise typer.Exit(EXIT_STRUCTURAL)
