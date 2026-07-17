@@ -110,7 +110,9 @@ def normalize(raw_docs: list[RawDoc], sources: list[Source], name: str, ws: Work
         name=name,
         created_at=now,
         sources=[SourcePin(id=s.id, kind=s.adapter, location=s.location,
-                           adapter=s.adapter, fetched_at=now) for s in sources],
+                           adapter=s.adapter, fetched_at=now,
+                           version=s.options.get("pin_version"),
+                           commit=s.options.get("pin_commit")) for s in sources],
         facts=facts,
         documents=metas,
     )

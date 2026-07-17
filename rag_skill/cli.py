@@ -266,5 +266,23 @@ def detect(
         raise typer.Exit(EXIT_STRUCTURAL)
 
 
+@app.command()
+def setup(component: str = typer.Argument(..., help="Component to set up: pdf")) -> None:
+    """Pre-download optional components (docling models for PDF)."""
+    if component != "pdf":
+        typer.secho(f"unknown component {component!r} (available: pdf)", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+    from rag_skill.adapters.pdf_engine import docling_available
+
+    if not docling_available():
+        typer.secho("docling is not installed. Install with: uv pip install 'rag-skill[pdf]'",
+                    err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+    from docling.document_converter import DocumentConverter
+
+    DocumentConverter()  # triggers model download on first use
+    typer.secho("docling ready (models cached)", fg="green")
+
+
 if __name__ == "__main__":
     app()
