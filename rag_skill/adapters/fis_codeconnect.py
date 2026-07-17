@@ -10,7 +10,7 @@ import httpx
 from rag_skill.adapters.base import ProbeResult, RawDoc, Source, Workspace
 from rag_skill.adapters.openapi import OpenAPIAdapter, _count_operations, _parse_spec
 
-RECIPE_VERSION = "fis-anon-v1"
+RECIPE_VERSION = "fis-anon-v2"
 _APIGROUP_RE = re.compile(r"/app/apigroup/([^/:]+)")
 
 
@@ -24,6 +24,37 @@ def anon_token(now_ms: int) -> str:
 def parse_tag(url: str) -> str | None:
     m = _APIGROUP_RE.search(urlparse(url).path)
     return unquote(m.group(1)) if m else None
+
+
+def catalog_body(tag: str) -> dict:
+    """Templated POST body for /fisccp/apisbytag/multiplegroups, derived from the tag.
+
+    The real FIS portal keys the lookup on tagName (`<TAG>-group`) and name (`<TAG>`);
+    the remaining product fields are descriptive and validated only structurally.
+    """
+    product = tag.split("-")[0].title() if "-" in tag else tag
+    return {"selectedCatalogProductsModel": {"products": [{
+        "productName": "Core Banking", "productType": "API",
+        "tagName": f"{tag}-group", "status": "Public", "underlyingProduct": product.upper(),
+        "shortDescription": "", "longDescription": "", "metaData": "", "segment": "Core Banking",
+        "client": "", "eventTypeProducts": [], "name": tag, "isContractedProduct": False,
+        "hasGuide": False, "guidePath": "", "solutionId": "", "hasOnlyWebhookProduct": False,
+    }]}}
+
+
+def _catalog_entries(catalog: dict) -> list[dict]:
+    """Flatten the real multiplegroups response into {name, version, guid, context} rows,
+    including each API's older availableVersions (same version-less context, different guid)."""
+    rows: list[dict] = []
+    for product in catalog.get("productApiModelList", []):
+        for api in product.get("apiList", {}).get("list", []):
+            context = api.get("context", "")
+            rows.append({"name": api["name"], "version": api["version"],
+                         "guid": api["id"], "context": context})
+            for alt in api.get("availableVersions", []):
+                rows.append({"name": api["name"], "version": alt["version"],
+                             "guid": alt["id"], "context": context})
+    return rows
 
 
 class FisCodeConnectAdapter:
@@ -49,26 +80,30 @@ class FisCodeConnectAdapter:
         tag = parse_tag(source.location)
         if not tag:
             raise ValueError(f"cannot parse API group tag from {source.location}")
-        headers = self._headers(now_ms)
-        client = httpx.Client(timeout=30.0, headers=headers)
+        client = httpx.Client(timeout=60.0, headers=self._headers(now_ms))
         try:
-            resp = client.get(f"{self.base_url}/fisccp/api/apisbytag/{tag}")
+            resp = client.post(f"{self.base_url}/fisccp/apisbytag/multiplegroups",
+                               params={"tagName": "apiGroupName"},
+                               json=source.options.get("catalog_body") or catalog_body(tag))
             if resp.status_code == 401:
                 raise ValueError("FIS Code Connect recipe outdated — the anonymous-token "
                                  "mechanism may have changed (401). See adapter docs.")
             try:
-                catalog = resp.json()
-                apis = catalog["apis"]
+                entries = _catalog_entries(resp.json())
             except (json.JSONDecodeError, KeyError, TypeError) as exc:
                 raise ValueError("FIS Code Connect recipe outdated — unexpected catalog shape. "
                                  "See adapter docs.") from exc
+            if not entries:
+                raise ValueError(f"FIS Code Connect: no APIs found for tag {tag!r} "
+                                 "(recipe may be outdated or the tag is wrong).")
 
             openapi = OpenAPIAdapter()
             docs: list[RawDoc] = []
-            for entry in apis:
-                group, version, guid = entry["group"], entry["version"], entry["guid"]
+            for entry in entries:
+                guid, version, context = entry["guid"], entry["version"], entry["context"]
+                slug = context.rstrip("/").rsplit("/", 1)[-1] or "api"
                 sw = client.get(f"{self.base_url}/fisccp/api/swagger/{guid}",
-                                params={"apicontext": f"/rest/horizon/{group}/{version}"})
+                                params={"apicontext": context})
                 if sw.status_code != 200:
                     ws.report.fetch_failures.append({"url": str(sw.url), "status": sw.status_code,
                                                      "stage": self.name})
@@ -77,19 +112,19 @@ class FisCodeConnectAdapter:
                 if not spec or _count_operations(spec) == 0:
                     ws.report.notes.append(f"no operations in swagger {guid}")
                     continue
-                swagger_path = ws.raw_dir / f"{source.id}-{group}-{version}.json"
+                swagger_path = ws.raw_dir / f"{source.id}-{slug}-{version}.json"
                 swagger_path.write_text(sw.text, encoding="utf-8")
-                sub = Source(id=f"{source.id}-{group}-{version}", location=str(swagger_path),
+                sub = Source(id=f"{source.id}-{slug}-{version}", location=str(swagger_path),
                              adapter="openapi")
-                page = (f"{self.base_url}/app/apigroup/{tag}:API%20Catalog/{guid}")
+                page = f"{self.base_url}/app/apigroup/{tag}:API%20Catalog/{guid}"
                 for d in openapi.ingest(sub, ws):
                     if d.raw_type == "openapi-operation":
                         op_id = d.content["operation"].get("operationId", "")
                         d.source_url = f"{page}#operation/{op_id}" if op_id else page
                     docs.append(d)
             if not docs:
-                raise ValueError("FIS Code Connect: no ingestable APIs found for tag "
-                                 f"{tag!r} (recipe may be outdated).")
+                raise ValueError("FIS Code Connect: catalog listed APIs but none had "
+                                 f"ingestable swaggers for tag {tag!r} (recipe may be outdated).")
             source.options["recipe_version"] = RECIPE_VERSION
             ws.report.robots_exempt.append(source.location)
             return docs

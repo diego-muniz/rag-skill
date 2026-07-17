@@ -172,26 +172,42 @@ def fake_fis():
                                 "summary": "List customers", "tags": ["Customer"],
                                 "responses": {"200": {"description": "OK"}}}}}},
     }
+    # espelha o shape REAL de /fisccp/apisbytag/multiplegroups
+    CATALOG = {"productApiModelList": [{"productName": "Core Banking", "tagName": "HORIZON-REST",
+        "apiList": {"list": [{"id": "guid-cust", "name": "HORIZON-Customer", "version": "v2",
+                              "context": "/rest/horizon/customer", "availableVersions": []}]}}]}
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
-        def do_GET(self):
-            auth = self.headers.get("x-anonymous-authorization", "")
-            if "CC-MARKETPLACE-UI" not in _decode(auth):
-                self.send_response(401); self.end_headers(); return
-            if self.path.startswith("/fisccp/api/apisbytag/"):
-                body = _json.dumps({"apis": [{"group": "customer", "version": "v2",
-                                              "guid": "guid-cust"}]}).encode()
-            elif self.path.startswith("/fisccp/api/swagger/"):
-                guid = self.path.split("/fisccp/api/swagger/")[1].split("?")[0]
-                body = _json.dumps(SWAGGERS.get(guid, {})).encode()
-            else:
-                self.send_response(404); self.end_headers(); return
+        def _auth_ok(self):
+            return "CC-MARKETPLACE-UI" in _decode(
+                self.headers.get("x-anonymous-authorization", ""))
+
+        def _send(self, body):
             self.send_response(200); self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body))); self.end_headers()
             self.wfile.write(body)
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", 0))
+            self.rfile.read(length)
+            if not self._auth_ok():
+                self.send_response(401); self.end_headers(); return
+            if self.path.startswith("/fisccp/apisbytag/multiplegroups"):
+                self._send(_json.dumps(CATALOG).encode())
+            else:
+                self.send_response(404); self.end_headers()
+
+        def do_GET(self):
+            if not self._auth_ok():
+                self.send_response(401); self.end_headers(); return
+            if self.path.startswith("/fisccp/api/swagger/"):
+                guid = self.path.split("/fisccp/api/swagger/")[1].split("?")[0]
+                self._send(_json.dumps(SWAGGERS.get(guid, {})).encode())
+            else:
+                self.send_response(404); self.end_headers()
 
     def _decode(auth: str) -> str:
         import base64
