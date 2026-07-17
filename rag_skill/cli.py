@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 import typer
@@ -57,6 +58,8 @@ def build(
     browser: str = typer.Option("auto", "--browser", help="SPA rendering: auto|on|off"),
     pdf_engine: str = typer.Option("auto", "--pdf-engine", help="PDF engine: auto|docling|poppler"),
     include: list[str] = typer.Option(None, "--include", help="Glob(s) for git repo sources"),
+    fis_base: str = typer.Option("https://codeconnect.fisglobal.com", "--fis-base",
+                                 hidden=True, help="FIS Code Connect base URL (testing)"),
     yes: bool = typer.Option(False, "--yes", help="Skip confirmation"),
 ) -> None:
     """Build an Agent Skill from documentation sources."""
@@ -64,6 +67,7 @@ def build(
 
     from rag_skill.adapters.base import Source, Workspace
     from rag_skill.adapters.crawl import CrawlAdapter
+    from rag_skill.adapters.fis_codeconnect import FisCodeConnectAdapter
     from rag_skill.adapters.gitrepo import GitRepoAdapter
     from rag_skill.adapters.llmstxt import LlmsTxtAdapter
     from rag_skill.adapters.localfiles import LocalFilesAdapter
@@ -127,6 +131,14 @@ def build(
                         options={"include": list(include)} if include else {}))
                     continue
 
+                if adapter == "fis-codeconnect" or (
+                        loc.startswith(("http://", "https://"))
+                        and "codeconnect.fisglobal.com" in urlparse(loc).netloc):
+                    import time as _time
+                    spec_sources.append(Source(id=_next_id(), location=loc, adapter="fis-codeconnect",
+                                               options={"now_ms": int(_time.time() * 1000)}))
+                    continue
+
                 is_url = loc.startswith(("http://", "https://"))
                 if adapter in ("llmstxt", "crawl") and is_url:
                     content_sources.append(Source(id=_next_id(), location=loc, adapter=adapter))
@@ -165,6 +177,7 @@ def build(
                 "pdf": PdfAdapter(session=session, engine=pdf_engine),
                 "gitrepo": GitRepoAdapter(),
                 "localfiles": LocalFilesAdapter(),
+                "fis-codeconnect": FisCodeConnectAdapter(base_url=fis_base),
             }
             raw_docs = []
             for src in spec_sources:
@@ -200,6 +213,10 @@ def build(
             else:
                 typer.secho("structural failure: no documents ingested", err=True, fg="red")
             raise typer.Exit(EXIT_STRUCTURAL)
+
+        for u in ws.report.robots_exempt:
+            typer.secho(f"note: robots.txt exemption applied (documented API recipe): {u}",
+                        fg="yellow")
 
         ds = normalize(raw_docs, spec_sources + content_sources, name=name, ws=ws)
         counts = ds.facts["counts"]
@@ -321,6 +338,49 @@ def setup(component: str = typer.Argument(..., help="Component to set up: pdf"))
 
     DocumentConverter()  # triggers model download on first use
     typer.secho("docling ready (models cached)", fg="green")
+
+
+@app.command()
+def update(
+    skill_dir: Path = typer.Argument(..., help="Installed skill directory to rebuild"),
+    force: bool = typer.Option(False, "--force", help="Overwrite/delete hand-edited files"),
+    reorganize: bool = typer.Option(False, "--reorganize", help="Recompute module map"),
+) -> None:
+    """Incrementally rebuild a skill from its lockfile sources."""
+    from rag_skill.update import update_skill
+
+    if not (skill_dir / "ragskill.lock.json").exists():
+        typer.secho(f"error: {skill_dir} has no ragskill.lock.json", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+    result = update_skill(skill_dir, force=force, reorganize=reorganize)
+    for kind in ("added", "changed", "removed", "preserved"):
+        for rel in result[kind]:
+            color = {"added": "green", "changed": "cyan", "removed": "red",
+                     "preserved": "yellow"}[kind]
+            typer.secho(f"  {kind:9} {rel}", fg=color)
+    for w in result.get("warnings", []):
+        typer.secho(f"warning: {w}", fg="yellow")
+    affected = sum(len(v) for k, v in result.items() if k != "warnings")
+    typer.secho(f"update complete: {affected} files affected", fg="green")
+
+
+@app.command()
+def install(
+    skill_dir: Path = typer.Argument(..., help="Skill directory to install"),
+    target: str = typer.Option(..., "--target", help="repo|repo-claude|copilot|claude|all"),
+    symlink: bool = typer.Option(False, "--symlink", help="Symlink instead of copy"),
+    force: bool = typer.Option(False, "--force", help="Overwrite non-rag-skill destinations"),
+) -> None:
+    """Install a generated skill into Copilot/Claude skill directories."""
+    from rag_skill.install import install_skill
+
+    try:
+        dests = install_skill(skill_dir, target, cwd=Path.cwd(), symlink=symlink, force=force)
+    except ValueError as exc:
+        typer.secho(f"error: {exc}", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+    for dest in dests:
+        typer.secho(f"installed → {dest}", fg="green")
 
 
 if __name__ == "__main__":
