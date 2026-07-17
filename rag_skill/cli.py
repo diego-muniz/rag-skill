@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 import typer
@@ -130,7 +131,9 @@ def build(
                         options={"include": list(include)} if include else {}))
                     continue
 
-                if adapter == "fis-codeconnect" or "codeconnect.fisglobal.com" in loc:
+                if adapter == "fis-codeconnect" or (
+                        loc.startswith(("http://", "https://"))
+                        and "codeconnect.fisglobal.com" in urlparse(loc).netloc):
                     import time as _time
                     spec_sources.append(Source(id=_next_id(), location=loc, adapter="fis-codeconnect",
                                                options={"now_ms": int(_time.time() * 1000)}))

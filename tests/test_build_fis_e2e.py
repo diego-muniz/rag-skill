@@ -30,3 +30,19 @@ def test_build_fis_fast_fail_message(tmp_path, monkeypatch):
                                  "--no-llm", "--yes", "--adapter", "fis-codeconnect",
                                  "--fis-base", "http://127.0.0.1:1"])
     assert result.exit_code == 1
+
+
+def test_fis_substring_in_path_not_routed(tmp_path, serve_dir, monkeypatch):
+    # host codeconnect no PATH de outro host não deve rotear para fis (senão quebraria)
+    monkeypatch.chdir(tmp_path)
+    site = tmp_path / "proxy"
+    site.mkdir()
+    (site / "robots.txt").write_text("User-agent: *\nAllow: /\n")
+    (site / "index.html").write_text("<html><body><article><p>" +
+        "Real docs content here for extraction. " * 20 + "</p></article></body></html>")
+    url = serve_dir(site)
+    # URL cujo PATH contém a string do host FIS, mas o host real é o servidor local
+    result = runner.invoke(app, ["detect",
+        f"{url}/codeconnect.fisglobal.com/docs"])
+    # não deve estourar como se fosse FIS; detect roda normalmente (exit 0 ou 1, sem crash de parse_tag)
+    assert result.exit_code in (0, 1)

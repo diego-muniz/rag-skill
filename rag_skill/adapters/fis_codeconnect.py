@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import json
 import re
-from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 import httpx
@@ -80,7 +79,8 @@ class FisCodeConnectAdapter:
                     continue
                 swagger_path = ws.raw_dir / f"{source.id}-{group}-{version}.json"
                 swagger_path.write_text(sw.text, encoding="utf-8")
-                sub = Source(id=source.id, location=str(swagger_path), adapter="openapi")
+                sub = Source(id=f"{source.id}-{group}-{version}", location=str(swagger_path),
+                             adapter="openapi")
                 page = (f"{self.base_url}/app/apigroup/{tag}:API%20Catalog/{guid}")
                 for d in openapi.ingest(sub, ws):
                     if d.raw_type == "openapi-operation":
