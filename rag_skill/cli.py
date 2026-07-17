@@ -14,10 +14,28 @@ EXIT_PARTIAL = 2
 EXIT_VALIDATION = 3
 EXIT_USAGE = 4
 
+_BROWSER_MODES = {"auto", "on", "off"}
+
 
 @app.callback()
 def main() -> None:
     """rag-skill: documentation → Agent Skill."""
+
+
+def _make_renderer(mode: str):
+    """Build a Renderer per --browser mode, or None. Returns (renderer, error_msg)."""
+    if mode not in _BROWSER_MODES:
+        return None, f"invalid --browser {mode!r}: must be one of auto|on|off"
+    from rag_skill.browser import PlaywrightRenderer, browser_available
+
+    if mode == "off":
+        return None, None
+    if not browser_available():
+        if mode == "on":
+            return None, ("browser rendering requested but Playwright is not installed. "
+                          "Install with: uv pip install 'rag-skill[browser]' && playwright install chromium")
+        return None, None  # auto: silently skip
+    return PlaywrightRenderer(), None
 
 
 @app.command()
@@ -33,6 +51,7 @@ def build(
     model: str = typer.Option(None, "--model", help="LLM model override"),
     refresh: bool = typer.Option(False, "--refresh", help="Bypass HTTP cache"),
     ignore_robots: bool = typer.Option(False, "--ignore-robots", help="Skip robots.txt checks"),
+    browser: str = typer.Option("auto", "--browser", help="SPA rendering: auto|on|off"),
     yes: bool = typer.Option(False, "--yes", help="Skip confirmation"),
 ) -> None:
     """Build an Agent Skill from documentation sources."""
@@ -57,6 +76,11 @@ def build(
         typer.secho("--no-llm and --require-llm are mutually exclusive", err=True, fg="red")
         raise typer.Exit(EXIT_USAGE)
 
+    renderer, browser_err = _make_renderer(browser)
+    if browser_err is not None:
+        typer.secho(f"error: {browser_err}", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+
     ws = Workspace(root=Path(f".ragskill-{name}"))
     session = FetchSession(cache_dir=ws.cache_dir, refresh=refresh,
                            respect_robots=not ignore_robots)
@@ -64,6 +88,7 @@ def build(
 
     spec_sources: list[Source] = []
     content_sources: list[Source] = []
+    detected_pages = 0
     sid = 0
 
     def _next_id() -> str:
@@ -87,7 +112,7 @@ def build(
                                 f"(local html/pdf sources land in a later release)", err=True, fg="red")
                     raise typer.Exit(EXIT_STRUCTURAL)
 
-                plan = run_detect(loc, session, api_version)
+                plan = run_detect(loc, session, api_version, renderer=renderer)
                 typer.echo(f"[detect] platform={plan.platform or '-'} "
                            f"specs={len(plan.specs)} content={plan.content_adapter or '-'} "
                            f"({plan.content_pages} pages)")
@@ -105,6 +130,7 @@ def build(
                     content_sources.append(Source(
                         id=_next_id(), location=loc, adapter=plan.content_adapter,
                         options={"platform": plan.platform}))
+                    detected_pages += plan.content_pages
 
             raw_docs = []
             for src in spec_sources:
@@ -116,7 +142,8 @@ def build(
                 if d.raw_type == "openapi-operation" and d.content["operation"].get("operationId")
             } - {""})
 
-            content_adapters = {"llmstxt": LlmsTxtAdapter(session), "crawl": CrawlAdapter(session)}
+            content_adapters = {"llmstxt": LlmsTxtAdapter(session, renderer=renderer),
+                                "crawl": CrawlAdapter(session, renderer=renderer)}
             for src in content_sources:
                 src.options.setdefault("skip_slugs", skip_slugs)
                 raw_docs.extend(content_adapters[src.adapter].ingest(src, ws))
@@ -124,7 +151,15 @@ def build(
             session.close()
 
         if not raw_docs:
-            typer.secho("structural failure: no documents ingested", err=True, fg="red")
+            if renderer is None and browser != "on" and detected_pages:
+                typer.secho(
+                    f"structural failure: no documents ingested — the {detected_pages} pages "
+                    "fetched appear to be a JavaScript-rendered SPA (empty HTML shells). Retry "
+                    "with --browser on (needs: uv pip install 'rag-skill[browser]' && "
+                    "playwright install chromium).",
+                    err=True, fg="red")
+            else:
+                typer.secho("structural failure: no documents ingested", err=True, fg="red")
             raise typer.Exit(EXIT_STRUCTURAL)
 
         ds = normalize(raw_docs, spec_sources + content_sources, name=name, ws=ws)
@@ -203,6 +238,7 @@ def detect(
     api_version: str = typer.Option(None, "--api-version", help="vN | legacy | all"),
     refresh: bool = typer.Option(False, "--refresh", help="Bypass HTTP cache"),
     ignore_robots: bool = typer.Option(False, "--ignore-robots", help="Skip robots.txt checks"),
+    browser: str = typer.Option("auto", "--browser", help="SPA rendering: auto|on|off"),
 ) -> None:
     """Probe a documentation site and print the extraction plan (no build)."""
     from pathlib import Path as _Path
@@ -210,9 +246,14 @@ def detect(
     from rag_skill.detect import detect as run_detect
     from rag_skill.net import FetchSession
 
+    renderer, browser_err = _make_renderer(browser)
+    if browser_err is not None:
+        typer.secho(f"error: {browser_err}", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+
     with FetchSession(cache_dir=_Path(".ragskill-detect-cache"), refresh=refresh,
                       respect_robots=not ignore_robots) as session:
-        plan = run_detect(url, session, api_version)
+        plan = run_detect(url, session, api_version, renderer=renderer)
     typer.echo(f"seed:     {plan.seed}")
     typer.echo(f"platform: {plan.platform or '-'} (score {plan.platform_score})")
     for c in plan.specs:

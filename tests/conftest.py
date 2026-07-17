@@ -72,3 +72,22 @@ def fake_copilot(tmp_path, monkeypatch):
             monkeypatch.setenv("FAKE_COPILOT_PAYLOAD", str(payload))
 
     return set_mode
+
+
+@pytest.fixture
+def fake_renderer():
+    from rag_skill.browser import RenderedPage
+
+    class _Fake:
+        def __init__(self, pages):
+            self.pages = pages
+            self.calls = []
+
+        def render(self, url):
+            self.calls.append(url)
+            return self.pages.get(url, RenderedPage(url=url, html=""))
+
+    def _make(pages):
+        return _Fake(pages)
+
+    return _make
