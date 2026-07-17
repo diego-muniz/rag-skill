@@ -17,8 +17,9 @@ def _hash_file(path: Path) -> str:
     return sha256_text(path.read_text(encoding="utf-8"))
 
 
-def reconcile(new_dir: Path, skill_dir: Path, lock_files: dict[str, str], force: bool) -> dict:
-    result = {"added": [], "changed": [], "removed": [], "preserved": []}
+def reconcile(new_dir: Path, skill_dir: Path, lock_files: dict[str, str], force: bool,
+              allow_delete: bool = True) -> dict:
+    result = {"added": [], "changed": [], "removed": [], "preserved": [], "warnings": []}
     new_files = {p.relative_to(new_dir).as_posix() for p in new_dir.rglob("*")
                  if p.is_file() and p.name != "ragskill.lock.json"}
 
@@ -48,6 +49,8 @@ def reconcile(new_dir: Path, skill_dir: Path, lock_files: dict[str, str], force:
         if _hash_file(dst) != lock_files[rel] and not force:
             result["preserved"].append(rel)
             continue
+        if not allow_delete:
+            continue
         dst.unlink()
         result["removed"].append(rel)
     return result
@@ -56,6 +59,8 @@ def reconcile(new_dir: Path, skill_dir: Path, lock_files: dict[str, str], force:
 def update_skill(skill_dir: Path, force: bool = False, reorganize: bool = False) -> dict:
     lock = json.loads((skill_dir / "ragskill.lock.json").read_text(encoding="utf-8"))
     name = lock["name"]
+    lock_adapters = {pin["adapter"] for pin in lock.get("sources", [])}
+    has_unrebuilt = bool(lock_adapters - _SPEC_ADAPTERS)
     sources = []
     for pin in lock.get("sources", []):
         if pin["adapter"] not in _SPEC_ADAPTERS:
@@ -63,6 +68,10 @@ def update_skill(skill_dir: Path, force: bool = False, reorganize: bool = False)
         opts = {}
         if pin.get("version"):
             opts["pin_version"] = pin["version"]
+        if pin.get("recipe_version"):
+            opts["recipe_version"] = pin["recipe_version"]
+        if pin.get("include"):
+            opts["include"] = pin["include"]
         sources.append(Source(id=pin["id"], location=pin["location"],
                               adapter=pin["adapter"], options=opts))
 
@@ -103,7 +112,14 @@ def update_skill(skill_dir: Path, force: bool = False, reorganize: bool = False)
     emit_skill(ds, mm, meta, ws, ws.root / "emit",
                organize_info=lock.get("organize", {"provider": "fallback"}))
 
-    result = reconcile(new_dir, skill_dir, lock.get("files", {}), force)
+    result = reconcile(new_dir, skill_dir, lock.get("files", {}), force,
+                       allow_delete=not has_unrebuilt)
+    result.setdefault("warnings", [])
+    if has_unrebuilt:
+        unrebuilt = sorted(lock_adapters - _SPEC_ADAPTERS)
+        result["warnings"].append(
+            f"content sources ({unrebuilt}) were not rebuilt — their files are preserved "
+            "as-is; run a full `build` to refresh them.")
 
     new_lock = json.loads((new_dir / "ragskill.lock.json").read_text(encoding="utf-8"))
     (skill_dir / "ragskill.lock.json").write_text(json.dumps(new_lock, indent=2, ensure_ascii=False),

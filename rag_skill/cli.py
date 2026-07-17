@@ -214,6 +214,10 @@ def build(
                 typer.secho("structural failure: no documents ingested", err=True, fg="red")
             raise typer.Exit(EXIT_STRUCTURAL)
 
+        for u in ws.report.robots_exempt:
+            typer.secho(f"note: robots.txt exemption applied (documented API recipe): {u}",
+                        fg="yellow")
+
         ds = normalize(raw_docs, spec_sources + content_sources, name=name, ws=ws)
         counts = ds.facts["counts"]
         typer.echo(f"normalized: {counts['endpoint']} endpoints, "
@@ -354,8 +358,10 @@ def update(
             color = {"added": "green", "changed": "cyan", "removed": "red",
                      "preserved": "yellow"}[kind]
             typer.secho(f"  {kind:9} {rel}", fg=color)
-    typer.secho(f"update complete: {sum(len(v) for v in result.values())} files affected",
-                fg="green")
+    for w in result.get("warnings", []):
+        typer.secho(f"warning: {w}", fg="yellow")
+    affected = sum(len(v) for k, v in result.items() if k != "warnings")
+    typer.secho(f"update complete: {affected} files affected", fg="green")
 
 
 @app.command()

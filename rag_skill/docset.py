@@ -42,6 +42,8 @@ class SourcePin(BaseModel):
     etag: Optional[str] = None
     commit: Optional[str] = None
     fetched_at: str = ""
+    recipe_version: Optional[str] = None
+    include: Optional[list] = None
 
 
 class DocSet(BaseModel):

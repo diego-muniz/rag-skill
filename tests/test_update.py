@@ -72,3 +72,24 @@ def test_update_does_not_report_lockfile(tmp_path):
     # e uma segunda rodada idempotente não reporta nada
     result2 = update_skill(skill, force=False)
     assert sum(len(v) for v in result2.values()) == 0
+
+
+def test_update_preserves_content_source_files(tmp_path, monkeypatch):
+    # skill com fonte openapi + uma fonte de conteúdo simulada no lockfile
+    import json as _json
+    skill, spec_file = _build(SPEC_V2, "svc6-docs", tmp_path)
+    lock_path = skill / "ragskill.lock.json"
+    lock = _json.loads(lock_path.read_text())
+    # injeta um arquivo "de crawl" + uma source crawl no lock (simula skill mista)
+    guide = skill / "guides" / "manual-guide.md"
+    guide.parent.mkdir(parents=True, exist_ok=True)
+    guide.write_text("---\nsourceUrl: https://x\n---\n\n## Source\nx\n")
+    from rag_skill.docset import sha256_text
+    lock["files"]["guides/manual-guide.md"] = sha256_text(guide.read_text())
+    lock["sources"].append({"id": "s2", "kind": "crawl", "location": "https://x",
+                            "adapter": "crawl", "fetched_at": ""})
+    lock_path.write_text(_json.dumps(lock))
+    result = update_skill(skill, force=False)
+    assert guide.exists()                                  # NÃO deletado
+    assert "guides/manual-guide.md" not in result["removed"]
+    assert result.get("warnings")                          # avisou sobre fontes não reconstruídas
