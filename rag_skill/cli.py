@@ -16,6 +16,8 @@ EXIT_USAGE = 4
 
 _BROWSER_MODES = {"auto", "on", "off"}
 
+_PDF_ENGINES = {"auto", "docling", "poppler"}
+
 
 @app.callback()
 def main() -> None:
@@ -84,6 +86,11 @@ def build(
     renderer, browser_err = _make_renderer(browser)
     if browser_err is not None:
         typer.secho(f"error: {browser_err}", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+
+    if pdf_engine not in _PDF_ENGINES:
+        typer.secho(f"invalid --pdf-engine {pdf_engine!r}: must be one of auto|docling|poppler",
+                    err=True, fg="red")
         raise typer.Exit(EXIT_USAGE)
 
     ws = Workspace(root=Path(f".ragskill-{name}"))

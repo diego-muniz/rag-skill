@@ -59,3 +59,11 @@ def test_pdf_engine_docling_without_install_fails_clean(make_pdf, tmp_path, monk
                                  "--pdf-engine", "docling"])
     assert result.exit_code == 1
     assert "setup pdf" in result.output or "rag-skill[pdf]" in result.output
+
+
+def test_invalid_pdf_engine_exits_4(make_pdf, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["build", str(make_pdf()), "--name", "x-docs",
+                                 "--out", str(tmp_path / "o"), "--no-llm", "--yes",
+                                 "--pdf-engine", "popler"])
+    assert result.exit_code == 4
