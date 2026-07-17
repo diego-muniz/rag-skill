@@ -46,9 +46,13 @@ def fetch_page_markdown(session: FetchSession, url: str, platform: str | None,
             return md, extract_title(md) or extract_title(html), page.status
     md = html_to_markdown(html, url=url)
     if renderer is not None and (not md or is_probably_spa(html)):
-        rendered = renderer.render(url)
-        rendered_md = html_to_markdown(rendered.html, url=url)
-        if len(rendered_md) > len(md):
-            md = rendered_md
-            html = rendered.html
+        try:
+            rendered = renderer.render(url)
+        except Exception:
+            rendered = None
+        if rendered is not None:
+            rendered_md = html_to_markdown(rendered.html, url=url)
+            if len(rendered_md) > len(md):
+                md = rendered_md
+                html = rendered.html
     return md, extract_title(html) or extract_title(md), page.status

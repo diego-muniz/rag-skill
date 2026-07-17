@@ -44,8 +44,12 @@ def detect(seed_url: str, session: FetchSession, api_version: str | None = None,
     from rag_skill.browser import is_probably_spa
 
     if renderer is not None and seed_html and is_probably_spa(seed_html):
-        rendered = renderer.render(seed_url)
-        if rendered.html:
+        try:
+            rendered = renderer.render(seed_url)
+        except Exception as exc:
+            plan.notes.append(f"browser render failed: {exc}")
+            rendered = None
+        if rendered is not None and rendered.html:
             seed_html = rendered.html
             xhr_json = rendered.xhr_json
             plan.notes.append("seed was a JS shell — rendered with browser before probing")

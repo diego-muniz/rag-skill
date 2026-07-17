@@ -32,3 +32,21 @@ def test_renderer_not_used_when_page_has_content(tmp_path, serve_dir, fake_rende
         md, title, status = fetch_page_markdown(s, f"{url}/page", None, renderer=renderer)
     assert "Server-rendered real content" in md
     assert renderer.calls == []                    # não renderizou: já tinha conteúdo
+
+
+def test_renderer_failure_degrades_to_plain_md(tmp_path, serve_dir):
+    site = tmp_path / "spa-fail"
+    site.mkdir()
+    (site / "robots.txt").write_text("User-agent: *\nAllow: /\n")
+    (site / "page").write_text("<html><body><div id='root'></div></body></html>")  # casca
+    url = serve_dir(site)
+
+    class BoomRenderer:
+        def render(self, u):
+            raise RuntimeError("timeout waiting for page load")
+
+    with FetchSession(cache_dir=tmp_path / "c", delay_ms=0) as s:
+        md, title, status = fetch_page_markdown(s, f"{url}/page", None, renderer=BoomRenderer())
+    # não deve lançar — degrada para o md do shell (vazio, dado o casco sem conteúdo)
+    assert md == ""
+    assert status == 200
