@@ -14,6 +14,8 @@ EXIT_PARTIAL = 2
 EXIT_VALIDATION = 3
 EXIT_USAGE = 4
 
+_BROWSER_MODES = {"auto", "on", "off"}
+
 
 @app.callback()
 def main() -> None:
@@ -22,6 +24,8 @@ def main() -> None:
 
 def _make_renderer(mode: str):
     """Build a Renderer per --browser mode, or None. Returns (renderer, error_msg)."""
+    if mode not in _BROWSER_MODES:
+        return None, f"invalid --browser {mode!r}: must be one of auto|on|off"
     from rag_skill.browser import PlaywrightRenderer, browser_available
 
     if mode == "off":
@@ -234,6 +238,7 @@ def detect(
     api_version: str = typer.Option(None, "--api-version", help="vN | legacy | all"),
     refresh: bool = typer.Option(False, "--refresh", help="Bypass HTTP cache"),
     ignore_robots: bool = typer.Option(False, "--ignore-robots", help="Skip robots.txt checks"),
+    browser: str = typer.Option("auto", "--browser", help="SPA rendering: auto|on|off"),
 ) -> None:
     """Probe a documentation site and print the extraction plan (no build)."""
     from pathlib import Path as _Path
@@ -241,9 +246,14 @@ def detect(
     from rag_skill.detect import detect as run_detect
     from rag_skill.net import FetchSession
 
+    renderer, browser_err = _make_renderer(browser)
+    if browser_err is not None:
+        typer.secho(f"error: {browser_err}", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+
     with FetchSession(cache_dir=_Path(".ragskill-detect-cache"), refresh=refresh,
                       respect_robots=not ignore_robots) as session:
-        plan = run_detect(url, session, api_version)
+        plan = run_detect(url, session, api_version, renderer=renderer)
     typer.echo(f"seed:     {plan.seed}")
     typer.echo(f"platform: {plan.platform or '-'} (score {plan.platform_score})")
     for c in plan.specs:

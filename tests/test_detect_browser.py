@@ -46,3 +46,27 @@ def test_crawl_renders_shell_pages(tmp_path, serve_dir, fake_renderer):
     assert len(docs) == 1
     assert "Rendered p1 body" in docs[0].content
     assert docs[0].metadata["title"] == "Page 1"
+
+
+def test_detect_cli_has_browser_flag(tmp_path, serve_dir, monkeypatch):
+    from typer.testing import CliRunner
+    from rag_skill.cli import app
+    monkeypatch.chdir(tmp_path)
+    site = tmp_path / "s"
+    site.mkdir()
+    (site / "index.html").write_text("<html><body>hi there plain content</body></html>")
+    url = serve_dir(site)
+    r = CliRunner().invoke(app, ["detect", f"{url}/index.html", "--browser", "off"])
+    assert r.exit_code in (0, 1)  # runs; flag accepted
+
+
+def test_invalid_browser_mode_errors(tmp_path, serve_dir, monkeypatch):
+    from typer.testing import CliRunner
+    from rag_skill.cli import app
+    monkeypatch.chdir(tmp_path)
+    site = tmp_path / "s2"
+    site.mkdir()
+    (site / "index.html").write_text("<html><body>x</body></html>")
+    url = serve_dir(site)
+    r = CliRunner().invoke(app, ["detect", f"{url}/index.html", "--browser", "YES"])
+    assert r.exit_code == 4
