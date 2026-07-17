@@ -91,3 +91,40 @@ def fake_renderer():
         return _Fake(pages)
 
     return _make
+
+
+@pytest.fixture
+def make_pdf(tmp_path):
+    def _make() -> Path:
+        from fpdf import FPDF
+
+        pdf = FPDF()
+        pdf.add_page()
+        pdf.set_margins(15, 15, 15)
+
+        def h1(t):
+            pdf.set_font("Courier", "B", 16)
+            pdf.cell(0, 10, t, new_x="LMARGIN", new_y="NEXT")
+
+        def h2(t):
+            pdf.set_font("Courier", "B", 13)
+            pdf.cell(0, 8, t, new_x="LMARGIN", new_y="NEXT")
+
+        def body(t):
+            pdf.set_font("Courier", "", 11)
+            pdf.multi_cell(0, 6, t)
+
+        h1("1. Introducao")
+        body("Este manual descreve os padroes de iniciacao do pagamento instantaneo. " * 2)
+        h2("1.1. Escopo")
+        body("O escopo cobre QR Codes, payloads e fluxos de cobranca imediata. " * 2)
+        pdf.add_page()
+        h1("ANEXO I - Conceitos de Negocio")
+        body("Conceitos fundamentais do arranjo de pagamentos e seus participantes. " * 2)
+        h2("2.1. Cobranca")
+        body("A cobranca imediata possui campos obrigatorios como txid e valor. " * 2)
+        out = tmp_path / "manual.pdf"
+        pdf.output(str(out))
+        return out
+
+    return _make
