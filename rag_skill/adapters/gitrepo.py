@@ -54,7 +54,7 @@ class GitRepoAdapter:
 
         def url_for(f: Path) -> str:
             rel = f.relative_to(dest).as_posix()
-            return f"{blob}{rel}" if blob else f"{source.location}#{rel}"
+            return f"{blob}{rel}" if blob else f"{source.location.rstrip('/')}/{rel}"
 
         globs = source.options.get("include") or DEFAULT_GLOBS
         files = sorted({f for g in globs for f in dest.glob(g) if f.is_file()})

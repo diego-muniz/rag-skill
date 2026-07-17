@@ -77,7 +77,8 @@ class PdfAdapter:
             docs.append(RawDoc(
                 raw_type="pdf-section",
                 source_id=source.id,
-                source_url=f"{source.location}#page={section.page_start or 1}",
+                source_url=(f"{source.location}#page={section.page_start}"
+                            if section.page_start else source.location),
                 content=section.content,
                 metadata={"title": section.title, "section": section.section},
             ))

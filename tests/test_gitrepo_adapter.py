@@ -24,6 +24,8 @@ def test_ingest_specs_and_docs(make_git_repo, tmp_path):
     assert len(mds) == 1 and mds[0].metadata["title"] == "Pix API Intro"
     assert ops[0].source_url.startswith(str(repo)) and "#" in ops[0].source_url
     assert len(src.options["pin_commit"]) == 40
+    assert ops[0].source_url.count("#") == 1          # só a âncora #operation, sem duplo #
+    assert ops[0].source_url.endswith("#operation/putCob")
 
 
 def test_blob_url_for_github_location():
