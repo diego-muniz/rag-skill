@@ -323,5 +323,24 @@ def setup(component: str = typer.Argument(..., help="Component to set up: pdf"))
     typer.secho("docling ready (models cached)", fg="green")
 
 
+@app.command()
+def install(
+    skill_dir: Path = typer.Argument(..., help="Skill directory to install"),
+    target: str = typer.Option(..., "--target", help="repo|repo-claude|copilot|claude|all"),
+    symlink: bool = typer.Option(False, "--symlink", help="Symlink instead of copy"),
+    force: bool = typer.Option(False, "--force", help="Overwrite non-rag-skill destinations"),
+) -> None:
+    """Install a generated skill into Copilot/Claude skill directories."""
+    from rag_skill.install import install_skill
+
+    try:
+        dests = install_skill(skill_dir, target, cwd=Path.cwd(), symlink=symlink, force=force)
+    except ValueError as exc:
+        typer.secho(f"error: {exc}", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+    for dest in dests:
+        typer.secho(f"installed → {dest}", fg="green")
+
+
 if __name__ == "__main__":
     app()
