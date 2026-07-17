@@ -57,6 +57,8 @@ def build(
     browser: str = typer.Option("auto", "--browser", help="SPA rendering: auto|on|off"),
     pdf_engine: str = typer.Option("auto", "--pdf-engine", help="PDF engine: auto|docling|poppler"),
     include: list[str] = typer.Option(None, "--include", help="Glob(s) for git repo sources"),
+    fis_base: str = typer.Option("https://codeconnect.fisglobal.com", "--fis-base",
+                                 hidden=True, help="FIS Code Connect base URL (testing)"),
     yes: bool = typer.Option(False, "--yes", help="Skip confirmation"),
 ) -> None:
     """Build an Agent Skill from documentation sources."""
@@ -64,6 +66,7 @@ def build(
 
     from rag_skill.adapters.base import Source, Workspace
     from rag_skill.adapters.crawl import CrawlAdapter
+    from rag_skill.adapters.fis_codeconnect import FisCodeConnectAdapter
     from rag_skill.adapters.gitrepo import GitRepoAdapter
     from rag_skill.adapters.llmstxt import LlmsTxtAdapter
     from rag_skill.adapters.localfiles import LocalFilesAdapter
@@ -127,6 +130,12 @@ def build(
                         options={"include": list(include)} if include else {}))
                     continue
 
+                if adapter == "fis-codeconnect" or "codeconnect.fisglobal.com" in loc:
+                    import time as _time
+                    spec_sources.append(Source(id=_next_id(), location=loc, adapter="fis-codeconnect",
+                                               options={"now_ms": int(_time.time() * 1000)}))
+                    continue
+
                 is_url = loc.startswith(("http://", "https://"))
                 if adapter in ("llmstxt", "crawl") and is_url:
                     content_sources.append(Source(id=_next_id(), location=loc, adapter=adapter))
@@ -165,6 +174,7 @@ def build(
                 "pdf": PdfAdapter(session=session, engine=pdf_engine),
                 "gitrepo": GitRepoAdapter(),
                 "localfiles": LocalFilesAdapter(),
+                "fis-codeconnect": FisCodeConnectAdapter(base_url=fis_base),
             }
             raw_docs = []
             for src in spec_sources:
