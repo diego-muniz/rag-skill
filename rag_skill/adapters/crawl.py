@@ -100,9 +100,11 @@ class CrawlAdapter:
         if paths:
             urls = list(dict.fromkeys(
                 origin + p for p in paths if p.startswith(prefix) or prefix == "/"))
-            # Prefetch URLs (+ md variants for mintlify) before fetching
+            # Prefetch URLs (+ md variants for platforms that serve them)
+            from rag_skill.adapters.platform import MD_VARIANT_PLATFORMS
+
             prefetch_urls = list(urls)
-            if platform == "mintlify":
+            if platform in MD_VARIANT_PLATFORMS:
                 prefetch_urls += [u.rstrip("/") + ".md" for u in urls]
             self.session.prefetch(prefetch_urls)
         else:
@@ -111,7 +113,10 @@ class CrawlAdapter:
                                   max_depth=int(source.options.get("max_depth", 4)),
                                   max_pages=int(source.options.get("max_pages", 200)))
 
+        from rag_skill.readme_ref import readme_page_rawdocs
+
         docs: list[RawDoc] = []
+        emitted_facts = False
         for url in urls:
             slug = endpoint_slug_from_path(urlparse(url).path)
             if slug and slug in skip:
@@ -124,6 +129,12 @@ class CrawlAdapter:
                 continue
             if not md:
                 ws.report.fetch_failures.append({"url": url, "status": status, "stage": self.name})
+                continue
+            structured = readme_page_rawdocs(md, url, source.id, ws, emit_facts=not emitted_facts)
+            if structured:
+                emitted_facts = emitted_facts or any(d.raw_type == "openapi-facts"
+                                                     for d in structured)
+                docs.extend(structured)
                 continue
             docs.append(RawDoc(raw_type="html-page", source_id=source.id, source_url=url,
                                content=md, metadata={"title": title}))
