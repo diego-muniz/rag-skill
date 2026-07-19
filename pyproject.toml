@@ -23,7 +23,7 @@ browser = ["playwright>=1.45"]
 dev = ["pytest>=8.0", "fpdf2>=2.7"]
 
 [project.scripts]
-rag-skill = "rag_skill.cli:app"
+rag-skill = "rag_skill.cli:cli_main"
 
 [build-system]
 requires = ["hatchling"]

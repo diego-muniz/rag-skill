@@ -26,6 +26,43 @@ def main() -> None:
     """rag-skill: documentation → Agent Skill."""
 
 
+_KNOWN_COMMANDS = {"build", "detect", "validate", "setup", "install", "update", "exec"}
+
+_COMMON_SUBDOMAINS = {"www", "docs", "doc", "developer", "developers", "dev", "api",
+                      "apidocs", "portal", "help", "wiki", "support"}
+
+
+def derive_name(source: str) -> str:
+    """Auto-derive a skill name from a URL host or file/folder name (exec mode)."""
+    from rag_skill.textutil import slugify
+
+    if source.startswith(("http://", "https://")):
+        host = urlparse(source).netloc.split(":")[0]
+        labels = [part for part in host.split(".")
+                  if part and part.lower() not in _COMMON_SUBDOMAINS]
+        base = labels[0] if labels else "docs"
+    else:
+        base = Path(source).stem or "docs"
+    base = slugify(base) or "docs"
+    return base if base.endswith("-docs") else f"{base}-docs"
+
+
+def _shim_argv(argv: list[str]) -> list[str]:
+    """`rag-skill <url>` == `rag-skill exec <url>`: insert 'exec' when the first
+    argument is not a known command nor a flag."""
+    if len(argv) > 1 and argv[1] not in _KNOWN_COMMANDS and not argv[1].startswith("-"):
+        return [argv[0], "exec", *argv[1:]]
+    return argv
+
+
+def cli_main() -> None:
+    """Console entry point with the bare-URL shim."""
+    import sys
+
+    sys.argv = _shim_argv(sys.argv)
+    app()
+
+
 def _make_renderer(mode: str):
     """Build a Renderer per --browser mode, or None. Returns (renderer, error_msg)."""
     if mode not in _BROWSER_MODES:
@@ -383,5 +420,56 @@ def install(
         typer.secho(f"installed → {dest}", fg="green")
 
 
+@app.command(name="exec")
+def exec_cmd(
+    sources: list[str] = typer.Argument(..., help="Documentation URL(s), file(s) or folder"),
+    name: str = typer.Option(None, "--name", help="Override the auto-derived skill name"),
+    no_llm: bool = typer.Option(False, "--no-llm", help="Skip LLM organization"),
+    no_install: bool = typer.Option(False, "--no-install", help="Build only, don't install"),
+) -> None:
+    """One-shot mode: build with all defaults and install for Copilot/Claude.
+
+    `rag-skill exec <url>` (or simply `rag-skill <url>`) derives the skill name from
+    the source, builds into $RAGSKILL_HOME/<name>/ (default ~/Documents/dev/<name>/)
+    and installs into ~/.copilot/skills + ~/.claude/skills.
+    """
+    import os
+
+    skill_name = name or derive_name(sources[0])
+    if not _NAME_RE.match(skill_name) or len(skill_name) > 64:
+        typer.secho(f"error: derived name {skill_name!r} is invalid — pass --name", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+    home = Path(os.environ.get("RAGSKILL_HOME", str(Path.home() / "Documents" / "dev")))
+    project_dir = home / skill_name.removesuffix("-docs")
+    project_dir.mkdir(parents=True, exist_ok=True)
+    abs_sources = [s if s.startswith(("http://", "https://")) else str(Path(s).resolve())
+                   for s in sources]
+
+    typer.secho(f"→ {skill_name}: building into {project_dir}", fg="cyan", bold=True)
+    prev_cwd = Path.cwd()
+    os.chdir(project_dir)  # workspace (.ragskill-*) e saída ficam no projeto
+    try:
+        build(sources=abs_sources, name=skill_name, out=Path("."), adapter=None,
+              api_version=None, no_llm=no_llm, require_llm=False, model=None,
+              refresh=False, ignore_robots=False, browser="auto", pdf_engine="auto",
+              include=None, fis_base="https://codeconnect.fisglobal.com", yes=True)
+    finally:
+        os.chdir(prev_cwd)
+
+    skill_dir = project_dir / skill_name
+    if not no_install:
+        from rag_skill.install import install_skill
+
+        for target in ("copilot", "claude"):
+            try:
+                for dest in install_skill(skill_dir, target, cwd=project_dir):
+                    typer.secho(f"→ installed {dest}", fg="green")
+            except ValueError as exc:
+                typer.secho(f"note: {target} skipped — {exc}", fg="yellow")
+
+    typer.secho(f"\n✓ skill pronta: {skill_dir}", fg="green", bold=True)
+    typer.echo("  Pergunte sobre essa API no Copilot Chat ou Claude Code — a skill carrega sozinha.")
+
+
 if __name__ == "__main__":
-    app()
+    cli_main()

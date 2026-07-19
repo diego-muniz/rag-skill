@@ -1,0 +1,37 @@
+from typer.testing import CliRunner
+
+from rag_skill.cli import app, derive_name, _shim_argv
+
+runner = CliRunner()
+
+
+def test_derive_name_from_urls():
+    assert derive_name("https://www.asaas.com/desenvolvedores") == "asaas-docs"
+    assert derive_name("https://docs.synctera.com/v2/reference/introduction") == "synctera-docs"
+    assert derive_name("https://hyperliquid.gitbook.io/hyperliquid-docs") == "hyperliquid-docs"
+    assert derive_name("https://codeconnect.fisglobal.com/app/apigroup/X:Cat/abc") == "codeconnect-docs"
+
+
+def test_derive_name_from_files():
+    assert derive_name("specs/mini_synctera.json") == "mini-synctera-docs"
+    assert derive_name("/tmp/manual.pdf") == "manual-docs"
+
+
+def test_shim_argv_routes_bare_source_to_exec():
+    assert _shim_argv(["rag-skill", "https://x.com/docs"]) == \
+        ["rag-skill", "exec", "https://x.com/docs"]
+    assert _shim_argv(["rag-skill", "build", "x"]) == ["rag-skill", "build", "x"]
+    assert _shim_argv(["rag-skill", "--help"]) == ["rag-skill", "--help"]
+    assert _shim_argv(["rag-skill"]) == ["rag-skill"]
+
+
+def test_exec_end_to_end(mini_spec_path, tmp_path, monkeypatch):
+    monkeypatch.setenv("RAGSKILL_HOME", str(tmp_path / "dev"))
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["exec", str(mini_spec_path), "--no-llm", "--no-install"])
+    assert result.exit_code == 0, result.output
+    skill = tmp_path / "dev" / "mini-synctera" / "mini-synctera-docs"
+    assert (skill / "SKILL.md").exists()
+    assert (skill / "INDEX.md").exists()
+    assert (skill / "ragskill.lock.json").exists()
+    assert "skill pronta" in result.output
