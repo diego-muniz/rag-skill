@@ -44,7 +44,7 @@ def derive_name(source: str) -> str:
     else:
         base = Path(source).stem or "docs"
     base = slugify(base) or "docs"
-    return base if base.endswith("-docs") else f"{base}-docs"
+    return base if base.startswith("more-us-") else f"more-us-{base}"
 
 
 def _shim_argv(argv: list[str]) -> list[str]:
@@ -440,7 +440,7 @@ def exec_cmd(
         typer.secho(f"error: derived name {skill_name!r} is invalid — pass --name", err=True, fg="red")
         raise typer.Exit(EXIT_USAGE)
     home = Path(os.environ.get("RAGSKILL_HOME", str(Path.home() / "Documents" / "dev")))
-    project_dir = home / skill_name.removesuffix("-docs")
+    project_dir = home / skill_name.removeprefix("more-us-").removesuffix("-docs")
     project_dir.mkdir(parents=True, exist_ok=True)
     abs_sources = [s if s.startswith(("http://", "https://")) else str(Path(s).resolve())
                    for s in sources]
