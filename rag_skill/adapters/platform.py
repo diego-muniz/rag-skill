@@ -8,6 +8,9 @@ from rag_skill.net import FetchSession
 
 _GENERATOR_RE = re.compile(r'<meta\s+name=["\']generator["\']\s+content=["\']([^"\']+)', re.I)
 
+# platforms that serve a clean markdown twin when you append ".md" to any page URL
+MD_VARIANT_PLATFORMS = {"mintlify", "readme"}
+
 
 def fingerprint(headers: dict[str, str], html: str) -> tuple[str | None, float]:
     if "x-mintlify-client-version" in headers:
@@ -39,7 +42,7 @@ def fetch_page_markdown(session: FetchSession, url: str, platform: str | None,
                         renderer=None) -> tuple[str, str, int]:
     page = session.get(url)
     html = page.text if page.status == 200 else ""
-    if platform == "mintlify":
+    if platform in MD_VARIANT_PLATFORMS:
         variant = session.get(url.rstrip("/") + ".md")
         if variant.status == 200 and md_variant_valid(variant.text, html):
             md = variant.text.strip()

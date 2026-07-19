@@ -42,12 +42,17 @@ class LlmsTxtAdapter:
                 ws.report.dedup_skipped.append(entry.url)
                 continue
             kept.append(entry)
-        # Prefetch URLs (+ md variants for mintlify) before fetching
+        # Prefetch URLs (+ md variants for platforms that serve them) before fetching
+        from rag_skill.adapters.platform import MD_VARIANT_PLATFORMS
+
         urls = [e.url for e in kept]
-        if platform == "mintlify":
+        if platform in MD_VARIANT_PLATFORMS:
             urls += [u.rstrip("/") + ".md" for u in urls]
         self.session.prefetch(urls)
         # Fetch each kept entry
+        from rag_skill.readme_ref import readme_page_rawdocs
+
+        emitted_facts = False
         for entry in kept:
             try:
                 md, title, status = fetch_page_markdown(self.session, entry.url, platform, renderer=self.renderer)
@@ -56,6 +61,13 @@ class LlmsTxtAdapter:
                 continue
             if not md:
                 ws.report.fetch_failures.append({"url": entry.url, "status": status, "stage": self.name})
+                continue
+            structured = readme_page_rawdocs(md, entry.url, source.id, ws,
+                                             emit_facts=not emitted_facts)
+            if structured:
+                emitted_facts = emitted_facts or any(d.raw_type == "openapi-facts"
+                                                     for d in structured)
+                docs.extend(structured)
                 continue
             docs.append(RawDoc(raw_type="md-file", source_id=source.id, source_url=entry.url,
                                content=md,
