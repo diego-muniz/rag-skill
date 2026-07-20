@@ -41,7 +41,15 @@ def md_variant_valid(md_text: str, html: str) -> bool:
 def fetch_page_markdown(session: FetchSession, url: str, platform: str | None,
                         renderer=None) -> tuple[str, str, int]:
     page = session.get(url)
-    html = page.text if page.status == 200 else ""
+    body = page.text if page.status == 200 else ""
+    # The URL already points at a markdown twin (e.g. llms.txt entries that end in
+    # ".md"). The body IS markdown — use it directly, never run html_to_markdown over
+    # it (that would mangle embedded fenced blocks like ReadMe's OpenAPI definition).
+    if page.status == 200 and url.rstrip("/").lower().endswith(".md") \
+            and not body.lstrip().lower().startswith(("<!doctype", "<html")):
+        md = body.strip()
+        return md, extract_title(md), page.status
+    html = body
     if platform in MD_VARIANT_PLATFORMS:
         variant = session.get(url.rstrip("/") + ".md")
         if variant.status == 200 and md_variant_valid(variant.text, html):

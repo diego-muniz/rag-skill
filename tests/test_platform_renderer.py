@@ -62,3 +62,20 @@ def test_shell_page_without_renderer_returns_empty(tmp_path, serve_dir):
     with FetchSession(cache_dir=tmp_path / "c", delay_ms=0) as s:
         md, title, status = fetch_page_markdown(s, f"{url}/page", None)   # sem renderer
     assert md == ""              # casca vira vazio, não "Loading..."
+
+
+def test_md_url_used_directly_not_reconverted(tmp_path, serve_dir):
+    # página cujo llms.txt aponta já para .md: o corpo É markdown com bloco cercado;
+    # não pode ser reconvertido por html_to_markdown (mutila o ```json)
+    from rag_skill.adapters.platform import fetch_page_markdown
+    from rag_skill.net import FetchSession
+    site = tmp_path / "md"
+    (site / "reference").mkdir(parents=True)
+    (site / "robots.txt").write_text("User-agent: *\nAllow: /\n")
+    md_body = "# Criar\n\nRegras.\n\n# OpenAPI definition\n\n```json\n{\"paths\":{}}\n```\n"
+    (site / "reference" / "criar.md").write_text(md_body)
+    url = serve_dir(site)
+    with FetchSession(cache_dir=tmp_path / "c", delay_ms=0) as s:
+        md, title, status = fetch_page_markdown(s, f"{url}/reference/criar.md", "readme")
+    assert "# OpenAPI definition" in md and "```json" in md   # bloco intacto
+    assert title == "Criar"
