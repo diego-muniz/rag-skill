@@ -68,6 +68,8 @@ def test_readme_page_rawdocs_structured(tmp_path):
     assert "Regra sobre a forma de pagamento" in op.content["operation"]["description"]
     # sourceUrl aponta para a página do ReadMe
     assert op.source_url.endswith("#operation/criar-nova-cobranca")
+    # source_id é o ORIGINAL (não o sub-id por página) — senão vira 1 módulo por página
+    assert all(d.source_id == "s1" for d in docs)
 
 
 def test_readme_page_rawdocs_none_for_guide(tmp_path):

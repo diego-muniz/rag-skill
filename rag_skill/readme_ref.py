@@ -60,6 +60,10 @@ def readme_page_rawdocs(md: str, url: str, source_id: str, ws: Workspace,
 
     out: list[RawDoc] = []
     for d in raw:
+        # the sub-source id was only to make the raw-spec dump filename unique; the
+        # emitted docs must carry the ORIGINAL source id so all pages of one API group
+        # into the same module (not one module per page).
+        d.source_id = source_id
         if d.raw_type == "openapi-facts":
             if emit_facts:
                 out.append(d)
