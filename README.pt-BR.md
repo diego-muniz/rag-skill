@@ -17,7 +17,7 @@ Apontar um agente para uma URL de documentação significa que ele ou chuta pela
 
 ## Instalação
 
-Requer Python 3.11+ e [uv](https://docs.astral.sh/uv/).
+Requer Python 3.11+. Com [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/diego-muniz/rag-skill.git
@@ -25,14 +25,33 @@ cd rag-skill
 uv sync
 ```
 
-Extras opcionais:
+### Sem uv
+
+`venv` + `pip` puro também funciona — o uv é conveniência, não requisito. No Windows (PowerShell):
 
 ```bash
-uv pip install 'rag-skill[pdf]'      # docling — extração de layout de PDF melhor
-uv pip install 'rag-skill[browser]'  # playwright — renderização de SPA JavaScript
-uv run playwright install chromium
-uv run rag-skill setup pdf           # baixa os modelos do docling antecipadamente
+py -m venv .venv
+.venv\Scripts\activate
+pip install -e .
 ```
+
+No macOS/Linux, use `python3 -m venv .venv` e `source .venv/bin/activate`.
+
+De qualquer forma você fica com dois pontos de entrada equivalentes — o comando `rag-skill` e o `python -m rag_skill`, que funciona sem ativar a venv (`.venv\Scripts\python -m rag_skill <url>`). Basta tirar o prefixo `uv run` de todos os exemplos abaixo.
+
+Vale notar que o pip resolve as dependências direto do PyPI e ignora o `uv.lock`, então você pode receber versões mais novas que as travadas.
+
+Extras opcionais (com uv):
+
+```bash
+uv sync --extra pdf                  # docling — extração de layout de PDF melhor
+uv run rag-skill setup pdf           # baixa os modelos do docling antecipadamente
+
+uv sync --extra browser              # playwright — renderização de SPA JavaScript
+uv run playwright install chromium
+```
+
+Com pip, os equivalentes são `pip install -e '.[pdf]'` e `pip install -e '.[browser]'`.
 
 Sem os extras, PDF continua funcionando via `pdfplumber` e sites estáticos via HTTP puro.
 

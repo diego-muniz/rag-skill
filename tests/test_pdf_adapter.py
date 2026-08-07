@@ -48,7 +48,7 @@ def test_auto_engine_falls_back_without_docling(make_pdf, tmp_path):
 def test_setup_pdf_without_docling_exits_4():
     result = runner.invoke(app, ["setup", "pdf"])
     assert result.exit_code == 4
-    assert "rag-skill[pdf]" in result.output
+    assert "uv sync --extra pdf" in result.output
 
 
 def test_ingest_sections_without_page_markers(make_pdf, tmp_path, monkeypatch):

@@ -62,7 +62,7 @@ class PdfAdapter:
         if engine == "docling":
             if not docling_available():
                 raise ValueError("docling not installed — run: rag-skill setup pdf "
-                                 "(or: uv pip install 'rag-skill[pdf]')")
+                                 "(or: uv sync --extra pdf)")
             ws.report.notes.append("pdf engine: docling")
             return docling_to_markdown(path)
         ws.report.notes.append("pdf engine: poppler (pdfplumber fallback)")

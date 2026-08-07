@@ -21,7 +21,7 @@ def test_browser_on_without_playwright_exits_4(tmp_path, serve_dir, monkeypatch)
                                  "--out", str(tmp_path / "o"), "--no-llm", "--yes",
                                  "--browser", "on"])
     assert result.exit_code == 4
-    assert "rag-skill[browser]" in result.output
+    assert "uv sync --extra browser" in result.output
 
 
 def test_spa_diagnostic_message(tmp_path, serve_dir, monkeypatch):

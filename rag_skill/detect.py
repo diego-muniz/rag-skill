@@ -84,6 +84,6 @@ def detect(seed_url: str, session: FetchSession, api_version: str | None = None,
     if not plan.chosen_specs and plan.content_adapter is None:
         plan.notes.append(
             "nothing detected: the site may be a JS-rendered SPA. Retry with --browser on "
-            "(needs: uv pip install 'rag-skill[browser]' && playwright install chromium), "
+            "(needs: uv sync --extra browser && uv run playwright install chromium), "
             "or use --adapter to force one.")
     return plan

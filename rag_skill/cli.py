@@ -74,7 +74,7 @@ def _make_renderer(mode: str):
     if not browser_available():
         if mode == "on":
             return None, ("browser rendering requested but Playwright is not installed. "
-                          "Install with: uv pip install 'rag-skill[browser]' && playwright install chromium")
+                          "Install with: uv sync --extra browser && uv run playwright install chromium")
         return None, None  # auto: silently skip
     return PlaywrightRenderer(), None
 
@@ -244,7 +244,7 @@ def build(
                 typer.secho(
                     f"structural failure: no documents ingested — the {detected_pages} pages "
                     "fetched appear to be a JavaScript-rendered SPA (empty HTML shells). Retry "
-                    "with --browser on (needs: uv pip install 'rag-skill[browser]' && "
+                    "with --browser on (needs: uv sync --extra browser && "
                     "playwright install chromium).",
                     err=True, fg="red")
             else:
@@ -368,7 +368,7 @@ def setup(component: str = typer.Argument(..., help="Component to set up: pdf"))
     from rag_skill.adapters.pdf_engine import docling_available
 
     if not docling_available():
-        typer.secho("docling is not installed. Install with: uv pip install 'rag-skill[pdf]'",
+        typer.secho("docling is not installed. Install with: uv sync --extra pdf",
                     err=True, fg="red")
         raise typer.Exit(EXIT_USAGE)
     from docling.document_converter import DocumentConverter
