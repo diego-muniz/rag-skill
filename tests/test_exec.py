@@ -25,13 +25,22 @@ def test_shim_argv_routes_bare_source_to_exec():
     assert _shim_argv(["rag-skill"]) == ["rag-skill"]
 
 
-def test_exec_end_to_end(mini_spec_path, tmp_path, monkeypatch):
-    monkeypatch.setenv("RAGSKILL_HOME", str(tmp_path / "dev"))
+def test_exec_defaults_to_skills_dir_under_cwd(mini_spec_path, tmp_path, monkeypatch):
+    monkeypatch.delenv("RAGSKILL_HOME", raising=False)
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["exec", str(mini_spec_path), "--no-llm", "--no-install"])
     assert result.exit_code == 0, result.output
-    skill = tmp_path / "dev" / "mini-synctera" / "more-us-mini-synctera"
+    skill = tmp_path / "skills" / "more-us-mini-synctera"
     assert (skill / "SKILL.md").exists()
     assert (skill / "INDEX.md").exists()
     assert (skill / "ragskill.lock.json").exists()
     assert "skill pronta" in result.output
+
+
+def test_exec_ragskill_home_overrides_output_dir(mini_spec_path, tmp_path, monkeypatch):
+    monkeypatch.setenv("RAGSKILL_HOME", str(tmp_path / "dev"))
+    monkeypatch.chdir(tmp_path)
+    result = runner.invoke(app, ["exec", str(mini_spec_path), "--no-llm", "--no-install"])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "dev" / "more-us-mini-synctera" / "SKILL.md").exists()
+    assert not (tmp_path / "skills").exists()

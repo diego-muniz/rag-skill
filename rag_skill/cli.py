@@ -430,8 +430,8 @@ def exec_cmd(
     """One-shot mode: build with all defaults and install for Copilot/Claude.
 
     `rag-skill exec <url>` (or simply `rag-skill <url>`) derives the skill name from
-    the source, builds into $RAGSKILL_HOME/<name>/ (default ~/Documents/dev/<name>/)
-    and installs into ~/.copilot/skills + ~/.claude/skills.
+    the source, builds into $RAGSKILL_HOME/<name>/ (default ./skills/<name>/) and
+    installs into ~/.copilot/skills + ~/.claude/skills.
     """
     import os
 
@@ -439,30 +439,25 @@ def exec_cmd(
     if not _NAME_RE.match(skill_name) or len(skill_name) > 64:
         typer.secho(f"error: derived name {skill_name!r} is invalid — pass --name", err=True, fg="red")
         raise typer.Exit(EXIT_USAGE)
-    home = Path(os.environ.get("RAGSKILL_HOME", str(Path.home() / "Documents" / "dev")))
-    project_dir = home / skill_name.removeprefix("more-us-").removesuffix("-docs")
-    project_dir.mkdir(parents=True, exist_ok=True)
+    cwd = Path.cwd()
+    out_root = Path(os.environ.get("RAGSKILL_HOME", str(cwd / "skills"))).expanduser()
+    out_root.mkdir(parents=True, exist_ok=True)
+    skill_dir = out_root / skill_name
     abs_sources = [s if s.startswith(("http://", "https://")) else str(Path(s).resolve())
                    for s in sources]
 
-    typer.secho(f"→ {skill_name}: building into {project_dir}", fg="cyan", bold=True)
-    prev_cwd = Path.cwd()
-    os.chdir(project_dir)  # workspace (.ragskill-*) e saída ficam no projeto
-    try:
-        build(sources=abs_sources, name=skill_name, out=Path("."), adapter=None,
-              api_version=None, no_llm=no_llm, require_llm=False, model=None,
-              refresh=False, ignore_robots=False, browser="auto", pdf_engine="auto",
-              include=None, fis_base="https://codeconnect.fisglobal.com", yes=True)
-    finally:
-        os.chdir(prev_cwd)
+    typer.secho(f"→ {skill_name}: building into {skill_dir}", fg="cyan", bold=True)
+    build(sources=abs_sources, name=skill_name, out=out_root, adapter=None,
+          api_version=None, no_llm=no_llm, require_llm=False, model=None,
+          refresh=False, ignore_robots=False, browser="auto", pdf_engine="auto",
+          include=None, fis_base="https://codeconnect.fisglobal.com", yes=True)
 
-    skill_dir = project_dir / skill_name
     if not no_install:
         from rag_skill.install import install_skill
 
         for target in ("copilot", "claude"):
             try:
-                for dest in install_skill(skill_dir, target, cwd=project_dir):
+                for dest in install_skill(skill_dir, target, cwd=cwd):
                     typer.secho(f"→ installed {dest}", fg="green")
             except ValueError as exc:
                 typer.secho(f"note: {target} skipped — {exc}", fg="yellow")

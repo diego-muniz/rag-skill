@@ -1,5 +1,18 @@
+# Python
 __pycache__/
 *.egg-info/
 .venv/
-.ragskill*/
+dist/
+build/
+
+# Tooling caches
 .pytest_cache/
+.ruff_cache/
+.superpowers/
+.DS_Store
+
+# rag-skill build workspaces (HTTP cache, intermediate documents, build report)
+.ragskill*/
+
+# Generated skills — third-party documentation, not ours to redistribute
+skills/
