@@ -29,8 +29,13 @@ def scope_to_seed(entries: list[LlmsEntry], seed_url: str) -> list[LlmsEntry]:
     every product. Someone who asks for `twilio.com/docs/messaging/api` wants the
     messaging docs, not 4000 pages. Narrowing to the deepest ancestor path that still
     holds a useful number of entries respects that without guessing.
+
+    A shallow seed is left alone. `docs.stripe.com/api` names the whole API rather
+    than a corner of it, and scoping there would throw away every guide on the site.
     """
     segments = [s for s in urlparse(seed_url).path.split("/") if s]
+    if len(segments) < 2:
+        return entries
     for depth in range(len(segments), 0, -1):
         prefix = "/" + "/".join(segments[:depth])
         scoped = [e for e in entries

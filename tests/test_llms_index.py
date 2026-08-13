@@ -89,3 +89,37 @@ def test_looks_like_llms_txt():
 def test_same_site_matches_parent_domain():
     assert same_site("https://docs.x.dev/a", "https://x.dev/b")
     assert not same_site("https://x.dev/a", "https://evil.example/b")
+
+
+def test_scope_narrows_a_deep_seed_to_its_own_section():
+    from rag_skill.adapters.llmstxt import scope_to_seed
+    from rag_skill.webindex import LlmsEntry
+
+    entries = [LlmsEntry(title=str(i), url=f"https://x.dev/docs/messaging/api/p{i}")
+               for i in range(6)]
+    entries += [LlmsEntry(title="ad", url=f"https://x.dev/marketing/p{i}") for i in range(50)]
+
+    scoped = scope_to_seed(entries, "https://x.dev/docs/messaging/api")
+
+    assert len(scoped) == 6
+
+
+def test_scope_leaves_a_shallow_seed_alone():
+    # docs.stripe.com/api names the whole API; scoping would drop every guide.
+    from rag_skill.adapters.llmstxt import scope_to_seed
+    from rag_skill.webindex import LlmsEntry
+
+    entries = [LlmsEntry(title="a", url="https://x.dev/api/charges")]
+    entries += [LlmsEntry(title=str(i), url=f"https://x.dev/guides/g{i}") for i in range(20)]
+
+    assert len(scope_to_seed(entries, "https://x.dev/api")) == 21
+
+
+def test_scope_keeps_everything_when_the_section_is_too_small():
+    from rag_skill.adapters.llmstxt import scope_to_seed
+    from rag_skill.webindex import LlmsEntry
+
+    entries = [LlmsEntry(title="a", url="https://x.dev/docs/rare/only")]
+    entries += [LlmsEntry(title=str(i), url=f"https://x.dev/other/p{i}") for i in range(20)]
+
+    assert len(scope_to_seed(entries, "https://x.dev/docs/rare")) == 21
