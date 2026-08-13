@@ -92,3 +92,27 @@ def test_looks_like_reference_url():
     assert looks_like_reference_url("https://x.dev/api-reference/payments")
     assert looks_like_reference_url("https://x.dev/reference/create")
     assert not looks_like_reference_url("https://x.dev/blog/hello")
+
+
+def test_guide_that_merely_calls_the_api_is_not_an_endpoint():
+    """A concept guide showing one cURL sample documents the concept, not the route."""
+    md = (
+        "# Search results\n\nSearch result content blocks let the model cite your "
+        "own content.\n\n```bash\ncurl https://api.anthropic.com/v1/messages \\\n"
+        "  -d '{\"model\":\"claude\"}'\n```\n\nUse them in RAG applications.\n"
+    )
+    url = "https://platform.claude.com/docs/en/build-with-claude/search-results.md"
+    assert primary_operation(md, url=url, title="Search results") is None
+
+
+def test_same_sample_on_a_reference_page_is_an_endpoint():
+    md = "# Create a Message\n\n```bash\ncurl https://api.anthropic.com/v1/messages -d '{}'\n```\n"
+    op = primary_operation(md, url="https://docs.anthropic.com/en/api/messages",
+                           title="Create a Message")
+    assert (op.method, op.path) == ("POST", "/v1/messages")
+
+
+def test_heading_evidence_counts_outside_the_reference_section():
+    md = "# Tutorial\n\n## POST /v1/things\n\nCall it like this.\n"
+    op = primary_operation(md, url="https://x.dev/docs/tutorial", title="Tutorial")
+    assert (op.method, op.path) == ("POST", "/v1/things")

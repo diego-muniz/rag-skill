@@ -139,23 +139,37 @@ def extract_operations(markdown: str) -> list[Operation]:
 def primary_operation(markdown: str, url: str = "", title: str = "") -> Operation | None:
     """The one operation a reference page is *about*, or None if it is prose.
 
-    A page that merely mentions requests (a tutorial, a changelog) usually shows
-    several unrelated paths with weak evidence; a reference page states one
-    operation structurally, or repeats a single one in its samples.
+    The hard case is the guide that *calls* the API to demonstrate something else —
+    Anthropic's "Search results" page shows a `curl .../v1/messages` sample but
+    documents content blocks, not the Messages endpoint. Calling that an endpoint
+    buries the real reference page under near-duplicates. So the weaker the evidence,
+    the more corroboration is required: an explicit `METHOD /path` heading stands on
+    its own, while a bare cURL sample only counts on a page that lives in the
+    reference section of the docs.
     """
     ops = extract_operations(markdown)
     if not ops:
         return None
+    # With no URL to judge by (direct API use, tests), treat the page as reference.
+    reference = looks_like_reference_url(url) if url else True
+
+    headings = [o for o in ops if o.evidence == "heading"]
+    if headings:
+        return _title_match(headings, url, title) or headings[0]
+
     strong = [o for o in ops if o.confidence >= 0.8]
     if strong:
-        # Prefer the operation whose path the title or URL slug corroborates.
         hinted = _title_match(strong, url, title)
-        return hinted or strong[0]
-    distinct_paths = {o.path for o in ops}
-    if len(distinct_paths) == 1:
+        if hinted:
+            return hinted
+        return strong[0] if reference else None
+
+    if not reference:
+        return None
+    # cURL-only, on a reference page: accept when the samples agree on one route,
+    # otherwise let the page's own title single one out.
+    if len({o.path for o in ops}) == 1:
         return ops[0]
-    # Several weak candidates: only claim an endpoint when the page's own title or
-    # slug singles one of them out.
     return _title_match(ops, url, title)
 
 
