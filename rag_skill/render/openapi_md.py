@@ -106,7 +106,10 @@ def _field_reference(schema: dict, prefix: str = "", depth: int = 0) -> list[str
     if not isinstance(schema, dict) or depth > 8:
         return []
     rows = []
-    required = set(schema.get("required", []))
+    # `required` is a list of property names in OpenAPI 3, but draft-4-era specs put a
+    # boolean here, and specs converted from Swagger 2 sometimes keep it.
+    declared_required = schema.get("required")
+    required = set(declared_required) if isinstance(declared_required, list) else set()
     props = schema.get("properties", {})
     if not isinstance(props, dict):
         return []

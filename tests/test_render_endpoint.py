@@ -139,3 +139,27 @@ def test_yaml_date_example_does_not_break_rendering():
     text = render_endpoint(meta, content)
 
     assert "2024-01-01" in text
+
+
+def test_boolean_required_from_draft4_specs_is_tolerated():
+    """Swagger-2-era specs write `required: true` on a schema, not a list of names."""
+    from rag_skill.docset import DocumentMeta
+    from rag_skill.render.openapi_md import render_endpoint
+
+    meta = DocumentMeta(id="POST-tracks", kind="endpoint", title="Add track",
+                        source_id="s1", source_url="https://x.dev/spec.yaml",
+                        method="POST", path="/tracks", filename="POST-tracks.md")
+    content = {
+        "method": "POST", "path": "/tracks", "servers": [], "security_schemes": {},
+        "operation": {
+            "operationId": "addTrack",
+            "requestBody": {"content": {"application/json": {"schema": {
+                "type": "object", "required": True,
+                "properties": {"uri": {"type": "string", "description": "Track URI"}}}}}},
+            "responses": {},
+        },
+    }
+
+    text = render_endpoint(meta, content)
+
+    assert "`uri`" in text
