@@ -40,11 +40,13 @@ _SPLIT_RE = re.compile(
 _REQUEST_LINE_RE = re.compile(
     rf"^\s*(?P<method>{_M})\s+(?P<path>(?:https?://)?/[^\s`*_|)\]]*)(?:\s+HTTP/[\d.]+)?\s*$",
     re.M)
-# `curl -X POST https://api.example.com/v1/things`
-_CURL_RE = re.compile(
-    r"curl\s+(?P<flags>(?:-[^\s]+\s+(?:'[^']*'|\"[^\"]*\"|[^\s]+)\s+|--[a-z-]+\s+)*)"
-    r"(?P<quote>['\"]?)(?P<url>https?://[^\s'\"\\]+)(?P=quote)",
-    re.I)
+# `curl -X POST https://api.example.com/v1/things`, however it is laid out. Parsing
+# the flag list positionally does not survive the way docs actually write cURL —
+# backslash continuations and headers before the URL — so the command is taken as a
+# span and read as a whole.
+_CURL_START_RE = re.compile(r"\bcurl\b", re.I)
+_URL_IN_CURL_RE = re.compile(r"https?://[^\s'\"`\\<>]+")
+MAX_CURL_SPAN = 800
 _CURL_METHOD_RE = re.compile(r"-X\s*['\"]?([A-Za-z]+)|--request\s+['\"]?([A-Za-z]+)", re.I)
 _CURL_BODY_RE = re.compile(r"(?:^|\s)(-d|--data(?:-raw|-binary|-urlencode)?|-F|--form)(?=\s)")
 
@@ -99,13 +101,24 @@ def _split_url(candidate: str) -> tuple[str, str | None]:
     return "", _clean_path(candidate)
 
 
+def _curl_commands(text: str):
+    """Each cURL invocation in the text, as a single span.
+
+    A command runs to the next blank line or fence: backslash continuations keep it
+    on one logical line, which is exactly what a positional parse cannot follow.
+    """
+    for m in _CURL_START_RE.finditer(text):
+        rest = text[m.end(): m.end() + MAX_CURL_SPAN]
+        stops = [i for i in (rest.find("```"), rest.find("\n\n")) if i != -1]
+        yield rest[:min(stops)] if stops else rest
+
+
 def _curl_operations(text: str) -> list[Operation]:
     ops: list[Operation] = []
-    for m in _CURL_RE.finditer(text):
-        # Look at the whole command, not just the part before the URL: `-d` often
-        # follows it.
-        tail = text[m.end(): m.end() + 600]
-        command = m.group("flags") + " " + tail.split("```")[0]
+    for command in _curl_commands(text):
+        url_match = _URL_IN_CURL_RE.search(command)
+        if not url_match:
+            continue
         explicit = _CURL_METHOD_RE.search(command)
         if explicit:
             method = (explicit.group(1) or explicit.group(2)).upper()
@@ -116,7 +129,7 @@ def _curl_operations(text: str) -> list[Operation]:
             method, confidence = "GET", 0.5
         if method not in METHODS:
             continue
-        parsed = urlparse(m.group("url"))
+        parsed = urlparse(url_match.group(0))
         path = _clean_path(parsed.path)
         if not path:
             continue
@@ -255,6 +268,9 @@ _SECTION_HEADING_RE = re.compile(r"^(#{2,6})[ \t]+(?P<title>.+?)[ \t]*#*$", re.M
 # for an API surface.
 MIN_SPLIT_SECTIONS = 2
 _STRUCTURAL = ("heading", "lead", "request-line", "block", "line")
+# A cURL sample counts towards splitting only when it names its method outright:
+# `-X GET` is a statement about the operation, an implicit GET is an illustration.
+_EXPLICIT_CURL = 0.9
 
 
 def split_operations(markdown: str) -> list[tuple[Operation, str, str]]:
@@ -290,7 +306,9 @@ def _section_operation(section: str) -> Operation | None:
     The declaration has to be structural and near the top: a cURL sample halfway
     through a section is an illustration, not a heading for it.
     """
-    ops = [o for o in extract_operations(section) if o.evidence in _STRUCTURAL]
+    ops = [o for o in extract_operations(section)
+           if o.evidence in _STRUCTURAL
+           or (o.evidence == "curl" and o.confidence >= _EXPLICIT_CURL)]
     if not ops:
         return None
     best = max(ops, key=lambda o: o.confidence)
@@ -341,5 +359,6 @@ def looks_like_reference_url(url: str) -> bool:
     """Cheap pre-filter: does this URL sit in the API reference area of the docs?"""
     path = urlparse(url).path.lower()
     # `api-abertura-de-contas` is as much a reference section as `api` is.
-    return bool(re.search(r"/(api[-_][\w-]*|api|reference|rest|endpoints?|methods|operations?)(/|$)",
-                          path))
+    return bool(re.search(
+        r"/(apis?|api[-_][\w-]*|rest([-_]?apis?)?|reference|endpoints?|methods?|operations?)(/|$)",
+        path))

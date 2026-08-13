@@ -222,3 +222,50 @@ def test_a_tutorial_with_several_samples_is_not_split():
 
     assert split_operations(md) == []
     assert len(page_documents(md, "https://x.dev/docs/getting-started", "Getting started")) == 1
+
+
+def test_curl_with_headers_before_the_url_and_line_continuations():
+    """Buildkite writes the flags first, across backslash-continued lines."""
+    md = (
+        "# Pipelines\n\n## List pipelines\n\n```bash\n"
+        'curl -H "Authorization: Bearer $TOKEN" \\\n'
+        '  -X GET "https://api.buildkite.com/v2/organizations/acme/pipelines"\n```\n'
+    )
+    op = primary_operation(md, url="https://buildkite.com/docs/apis/rest-api/pipelines",
+                           title="List pipelines")
+    assert (op.method, op.path) == ("GET", "/v2/organizations/acme/pipelines")
+    assert op.server == "https://api.buildkite.com"
+
+
+def test_curl_body_flag_after_continuation_still_implies_post():
+    md = ("```\ncurl -H 'Content-Type: application/json' \\\n"
+          "  https://api.x.dev/v1/things \\\n  -d '{\"a\":1}'\n```\n")
+    op = primary_operation(md, url="https://x.dev/reference/create-thing")
+    assert (op.method, op.path) == ("POST", "/v1/things")
+
+
+def test_two_separate_curl_blocks_are_two_commands():
+    from rag_skill.apiref import extract_operations
+
+    md = ("```\ncurl https://api.x.dev/v1/a\n```\n\n```\ncurl -X DELETE https://api.x.dev/v1/b\n```\n")
+    keys = {o.key() for o in extract_operations(md)}
+    assert ("GET", "/v1/a") in keys and ("DELETE", "/v1/b") in keys
+
+
+def test_plural_and_compound_reference_segments():
+    assert looks_like_reference_url("https://buildkite.com/docs/apis/rest-api/pipelines")
+    assert looks_like_reference_url("https://x.dev/docs/rest/things")
+    assert looks_like_reference_url("https://x.dev/operations/create")
+    assert not looks_like_reference_url("https://x.dev/blog/apiary-vs-swagger")
+
+
+def test_sections_split_on_explicit_curl_methods():
+    from rag_skill.apiref import split_operations
+
+    md = (
+        "# Pipelines\n\n"
+        "## List pipelines\n\n```\ncurl -X GET https://api.x.dev/v2/pipelines\n```\n\n"
+        "## Create a pipeline\n\n```\ncurl -X POST https://api.x.dev/v2/pipelines\n```\n"
+    )
+    assert [(op.method, op.path) for op, _, _ in split_operations(md)] == [
+        ("GET", "/v2/pipelines"), ("POST", "/v2/pipelines")]
