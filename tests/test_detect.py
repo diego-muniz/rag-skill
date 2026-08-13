@@ -58,7 +58,8 @@ def test_detect_dead_host_short_circuits():
         plan = detect(f"http://127.0.0.1:{port}/docs", s)
     assert time.monotonic() - t0 < 2.0
     assert plan.chosen_specs == [] and plan.content_adapter is None
-    assert any("unreachable" in n for n in plan.notes)
+    note = next(n for n in plan.notes if "could not reach" in n)
+    assert "connection refused" in note or "timed out" in note
 
 
 def test_llms_stub_detection():
