@@ -269,3 +269,14 @@ def test_sections_split_on_explicit_curl_methods():
     )
     assert [(op.method, op.path) for op, _, _ in split_operations(md)] == [
         ("GET", "/v2/pipelines"), ("POST", "/v2/pipelines")]
+
+
+def test_malformed_urls_in_prose_do_not_crash():
+    """urlparse raises 'Invalid IPv6 URL' on a stray bracket; a GitLab build died on it."""
+    from rag_skill.apiref import extract_operations, page_documents, split_operations
+
+    md = ("# Projects\n\nPOST\n\nhttps://[GITLAB_HOST/api/v4/projects\n\n"
+          "```\ncurl https://[HOST]:8080/api/v4/projects\n```\n")
+    assert extract_operations(md) is not None
+    assert split_operations(md) == []
+    assert len(page_documents(md, "https://docs.gitlab.com/ee/api/", "Projects")) == 1

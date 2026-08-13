@@ -93,10 +93,24 @@ def _clean_path(path: str) -> str | None:
     return path.split("?")[0].split("#")[0]
 
 
+def _safe_urlparse(url: str):
+    """urlparse raises on malformed hosts ("Invalid IPv6 URL" for a stray bracket).
+
+    These strings come from documentation prose, so malformed ones are expected;
+    one of them crashed a build of the GitLab docs outright.
+    """
+    try:
+        return urlparse(url)
+    except ValueError:
+        return None
+
+
 def _split_url(candidate: str) -> tuple[str, str | None]:
     """Split a matched target into (server, path). Vercel writes the whole URL."""
     if candidate.startswith(("http://", "https://")):
-        parsed = urlparse(candidate)
+        parsed = _safe_urlparse(candidate)
+        if parsed is None:
+            return "", None
         return f"{parsed.scheme}://{parsed.netloc}", _clean_path(parsed.path)
     return "", _clean_path(candidate)
 
@@ -129,7 +143,9 @@ def _curl_operations(text: str) -> list[Operation]:
             method, confidence = "GET", 0.5
         if method not in METHODS:
             continue
-        parsed = urlparse(url_match.group(0))
+        parsed = _safe_urlparse(url_match.group(0))
+        if parsed is None:
+            continue
         path = _clean_path(parsed.path)
         if not path:
             continue
@@ -251,7 +267,9 @@ def _overlap(path_tokens: set[str], hint: set[str]) -> int:
 
 def _title_match(ops: list[Operation], url: str, title: str) -> Operation | None:
     """The operation the page's slug/title names, or None when it is ambiguous."""
-    hint = _tokens(urlparse(url).path.rsplit("/", 1)[-1]) | _tokens(title)
+    parsed = _safe_urlparse(url)
+    slug = parsed.path.rsplit("/", 1)[-1] if parsed else ""
+    hint = _tokens(slug) | _tokens(title)
     if not hint:
         return None
     scored = sorted(((_overlap(_tokens(o.path), hint), o) for o in ops),
@@ -357,7 +375,8 @@ def page_metadata(markdown: str, url: str, title: str = "") -> dict:
 
 def looks_like_reference_url(url: str) -> bool:
     """Cheap pre-filter: does this URL sit in the API reference area of the docs?"""
-    path = urlparse(url).path.lower()
+    parsed = _safe_urlparse(url)
+    path = parsed.path.lower() if parsed else ""
     # `api-abertura-de-contas` is as much a reference section as `api` is.
     return bool(re.search(
         r"/(apis?|api[-_][\w-]*|rest([-_]?apis?)?|reference|endpoints?|methods?|operations?)(/|$)",
