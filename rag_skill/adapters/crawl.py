@@ -10,7 +10,11 @@ from rag_skill.convert import html_to_text
 from rag_skill.net import FetchBlockedError, FetchSession
 from rag_skill.webindex import endpoint_slug_from_path, parse_sitemap
 
-_HREF_RE = re.compile(r'href=["\']([^"\'#]+)["\']', re.I)
+# Capture the whole href, fragment included: _normalize strips it. Excluding hrefs
+# that contain "#" discarded every link on sites that address sections by anchor —
+# the Kubernetes API reference links its resources that way, so link discovery found
+# exactly one page.
+_HREF_RE = re.compile(r'href=["\']([^"\']+)["\']', re.I)
 _BINARY_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".css", ".js", ".svg", ".ico", ".pdf", ".zip")
 
 
