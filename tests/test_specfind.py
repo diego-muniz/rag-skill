@@ -80,11 +80,13 @@ def test_embedded_spec_deduped():
 
 def test_catalog_spec_urls_hubspot_shape():
     catalog = {"results": [
-        {"name": "Notes", "versions": [{"version": "3", "openApi": "https://api.x.dev/s/notes"}]},
-        {"name": "Tasks", "versions": [{"version": "4", "openApi": "https://api.x.dev/s/tasks"}]},
+        {"name": "Notes",
+         "versions": [{"version": "3", "openApi": "https://api.x.dev/api/spec/v2/notes"}]},
+        {"name": "Tasks",
+         "versions": [{"version": "4", "openApi": "https://api.x.dev/api/spec/v2/tasks"}]},
     ]}
     assert catalog_spec_urls(json.dumps(catalog), "https://api.x.dev/catalog") == [
-        "https://api.x.dev/s/notes", "https://api.x.dev/s/tasks"]
+        "https://api.x.dev/api/spec/v2/notes", "https://api.x.dev/api/spec/v2/tasks"]
 
 
 def test_catalog_does_not_mine_an_actual_spec():
@@ -122,3 +124,42 @@ def test_escaped_json_props_are_scanned():
     html = r'<script>self.__next_f.push([1,"{\"specUrl\":\"/openapi-spec/cloud.json\"}"])</script>'
     assert spec_urls_from_html(html, "https://docs.x.dev/") == [
         "https://docs.x.dev/openapi-spec/cloud.json"]
+
+
+def test_double_escaped_json_props_are_scanned():
+    # JSON inside a JS string inside JSON: the quotes are escaped twice.
+    html = r'<script>push("{\\"openapi\\":\\"/api-reference/derivatives/cde-spec.json\\"}")</script>'
+    assert spec_urls_from_html(html, "https://docs.x.dev/") == [
+        "https://docs.x.dev/api-reference/derivatives/cde-spec.json"]
+
+
+def test_rfc9727_api_catalog_linkset():
+    catalog = {"linkset": [
+        {"anchor": "https://api.x.dev/meetings",
+         "service-desc": [{"href": "https://api.x.dev/specs/meetings.json"}]},
+        {"anchor": "https://api.x.dev/users",
+         "service-desc": [{"href": "/specs/users.yaml", "type": "application/yaml"}]},
+    ]}
+    assert catalog_spec_urls(json.dumps(catalog),
+                             "https://x.dev/.well-known/api-catalog") == [
+        "https://api.x.dev/specs/meetings.json", "https://x.dev/specs/users.yaml"]
+
+
+def test_catalog_skips_documentation_pages():
+    """Zoom's RFC 9727 service-desc links point at HTML guides, not descriptions."""
+    catalog = {"linkset": [
+        {"anchor": "https://x.dev/docs/api/meetings",
+         "service-desc": [{"href": "https://x.dev/docs/api/meetings"}]},
+        {"anchor": "https://x.dev/docs/api/phone",
+         "service-desc": [{"href": "https://x.dev/openapi/phone.json"}]},
+    ]}
+    assert catalog_spec_urls(json.dumps(catalog),
+                             "https://x.dev/.well-known/api-catalog") == [
+        "https://x.dev/openapi/phone.json"]
+
+
+def test_spec_value_that_continues_past_the_filename():
+    # Coinbase writes "openapi":"/api-reference/x/cde-spec.json get /private/foo"
+    html = r'<script>d("{\\"openapi\\":\\"/api-reference/x/cde-spec.json get /private/foo\\"}")</script>'
+    assert spec_urls_from_html(html, "https://docs.x.dev/") == [
+        "https://docs.x.dev/api-reference/x/cde-spec.json"]

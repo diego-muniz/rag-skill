@@ -72,7 +72,8 @@ def detect(seed_url: str, session: FetchSession, api_version: str | None = None,
             plan.content_pages = crawl.metadata.get("pages", 0)
 
     plan.specs = discover_specs(seed_url, session, seed_html, xhr_json=xhr_json,
-                                extra_urls=list(extra_specs or []) + llms_specs)
+                                extra_urls=list(extra_specs or []) + llms_specs,
+                                notes=plan.notes)
     try:
         plan.chosen_specs = select_specs(seed_url, plan.specs, api_version)
     except ValueError as exc:

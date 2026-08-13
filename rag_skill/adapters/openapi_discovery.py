@@ -10,6 +10,7 @@ from rag_skill.adapters.openapi import _count_operations, _parse_spec
 from rag_skill.known_specs import known_catalog_for, known_specs_for
 from rag_skill.net import FetchBlockedError, FetchSession
 from rag_skill.specfind import (
+    API_CATALOG_PATHS,
     candidate_paths,
     catalog_spec_urls,
     config_urls,
@@ -67,6 +68,7 @@ class _Probe:
         self.session = session
         self.seen: set[str] = set()
         self.out: list[SpecCandidate] = []
+        self.unreachable: set[str] = set()
         self._bodies: dict[str, str] = {}
 
     def body(self, url: str, robots_exempt: bool = False) -> str | None:
@@ -75,8 +77,11 @@ class _Probe:
         try:
             resp = self.session.get(url, robots_exempt=robots_exempt)
         except FetchBlockedError:
+            self.unreachable.add(url)
             return None
         text = resp.text if resp.status == 200 else None
+        if text is None:
+            self.unreachable.add(url)
         self._bodies[url] = text  # type: ignore[assignment]
         return text
 
@@ -110,13 +115,15 @@ def _is_catch_all(probe: _Probe, seed_url: str) -> bool:
 
 def discover_specs(seed_url: str, session: FetchSession, seed_html: str = "",
                    xhr_json=None, extra_urls: list[str] | None = None,
-                   deep: bool = True) -> list[SpecCandidate]:
+                   deep: bool = True,
+                   notes: list[str] | None = None) -> list[SpecCandidate]:
     """Locate every OpenAPI spec reachable from a documentation seed URL.
 
     Sources are tried cheapest-first and all of them contribute, so a site that
     publishes several specs (one per product) yields several candidates.
     """
     probe = _Probe(session)
+    notes = notes if notes is not None else []
 
     # 1. Explicit user/caller input (--spec, llms.txt spec links) — highest trust.
     for url in extra_urls or []:
@@ -124,7 +131,10 @@ def discover_specs(seed_url: str, session: FetchSession, seed_html: str = "",
 
     # 2. Advertised by the page: Redoc/Scalar/Swagger-UI attributes, spec links.
     for url in spec_urls_from_html(seed_html, seed_url):
-        probe.try_spec(url, "page")
+        if not probe.try_spec(url, "page") and url in probe.unreachable:
+            # The page names a spec we could not retrieve. Staying silent here reads
+            # as "this API has no spec", which is a different and wrong conclusion.
+            notes.append(f"the page links a spec that could not be fetched: {url}")
 
     # 3. Docs-platform config (Mintlify docs.json / mint.json) names its spec.
     for cfg_url in config_urls(seed_url):
@@ -154,7 +164,16 @@ def discover_specs(seed_url: str, session: FetchSession, seed_html: str = "",
         probe.out.append(_candidate_from_spec(f"{seed_url}#embedded-{i}", spec,
                                               "embedded", inline=spec))
 
-    # 6. A published catalog of specs (HubSpot lists ~150 this way).
+    # 6a. The standard catalog location (RFC 9727), when the host publishes one.
+    parsed_seed = urlparse(seed_url)
+    for path in API_CATALOG_PATHS:
+        text = probe.body(f"{parsed_seed.scheme}://{parsed_seed.netloc}{path}")
+        if not text:
+            continue
+        for url in catalog_spec_urls(text, f"{parsed_seed.scheme}://{parsed_seed.netloc}{path}"):
+            probe.try_spec(url, "api-catalog")
+
+    # 6b. A published catalog of specs (HubSpot lists ~150 this way).
     catalog = known_catalog_for(seed_url)
     if catalog:
         text = probe.body(catalog, robots_exempt=True)

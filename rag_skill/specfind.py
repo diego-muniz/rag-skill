@@ -19,7 +19,11 @@ from urllib.parse import urljoin, urlparse
 _ATTR_SPEC_RE = re.compile(
     r"""(?:spec-?url|data-url|apiDescriptionUrl|specUrl|swaggerUrl|definitionUrl|"""
     r"""apiDescriptionDocument|specPath|openapi(?:Url|Path|Spec)?)"""
-    r"""\s*[=:]\s*["']([^"'\s]+)["']""",
+    # The key may be a JSON string ("openapi": "...") or a bare attribute (spec-url=...).
+    # No closing quote is required: Coinbase's value continues past the filename
+    # ("…/cde-spec.json get /private/accept_block_rfq"), and the capture already stops
+    # at the first quote or space.
+    r"""["']?\s*[=:]\s*["']([^"'\s]+)""",
     re.I,
 )
 # Any quoted path that both ends in a spec extension and *looks* like a spec. The
@@ -41,6 +45,12 @@ _NEXT_DATA_RE = re.compile(r"<script[^>]+id=[\"']__NEXT_DATA__[\"'][^>]*>(.*?)</
 # Keys a "here are all my APIs" catalog uses for each spec (HubSpot: openApi).
 _CATALOG_KEYS = ("openapi", "openapiurl", "openapispec", "specurl", "swaggerurl",
                  "definitionurl", "spec", "url")
+# RFC 9727 publishes an API catalog as a linkset whose entries carry `service-desc`
+# links pointing at each API's description document.
+_LINKSET_DESC_KEYS = ("service-desc", "service-doc", "describedby")
+
+# RFC 9727 well-known location, plus the extension some publishers add.
+API_CATALOG_PATHS = ("/.well-known/api-catalog", "/.well-known/api-catalog.json")
 
 MAX_CATALOG_SPECS = 60
 
@@ -59,10 +69,15 @@ def spec_urls_from_html(html: str, base_url: str) -> list[str]:
     """Spec URLs advertised by the page itself (attributes, JS constants, links)."""
     found: list[str] = []
     # Next.js and friends inline their props as an escaped JSON string, so the
-    # interesting keys read `\"specUrl\":\"...\"` in the raw markup.
+    # interesting keys read `\"specUrl\":\"...\"` in the raw markup — and when the
+    # payload is JSON inside a JS string inside JSON, twice over.
     haystacks = [html]
-    if '\\"' in html:
-        haystacks.append(html.replace('\\"', '"'))
+    unescaped = html
+    for _ in range(2):
+        if '\\"' not in unescaped:
+            break
+        unescaped = unescaped.replace('\\"', '"')
+        haystacks.append(unescaped)
     for regex in (_ATTR_SPEC_RE, _PATHY_SPEC_RE):
         for ref in {r for h in haystacks for r in regex.findall(h)}:
             if not re.search(r"\.(json|ya?ml)($|[?#])", ref, re.I):
@@ -123,6 +138,18 @@ def spec_urls_from_docs_config(config: dict, base_url: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def _flatten_hrefs(val) -> list[str]:
+    """The `href` values under an RFC 9727 link relation, which may be a list."""
+    if isinstance(val, str):
+        return [val]
+    if isinstance(val, list):
+        return [h for v in val for h in _flatten_hrefs(v)]
+    if isinstance(val, dict):
+        href = val.get("href")
+        return [href] if isinstance(href, str) else []
+    return []
+
+
 def _flatten_refs(val) -> list[str]:
     if isinstance(val, str):
         return [val]
@@ -173,7 +200,14 @@ def catalog_spec_urls(text: str, base_url: str) -> list[str]:
 
     def visit(node: dict) -> None:
         for key, val in node.items():
-            if key.lower() not in _CATALOG_KEYS or not isinstance(val, str):
+            lowered = key.lower()
+            if lowered in _LINKSET_DESC_KEYS:
+                for link in _flatten_hrefs(val):
+                    url = _abs(base_url, link)
+                    if url:
+                        found.append(url)
+                continue
+            if lowered not in _CATALOG_KEYS or not isinstance(val, str):
                 continue
             if not val.startswith(("http://", "https://", "/")):
                 continue
@@ -182,7 +216,12 @@ def catalog_spec_urls(text: str, base_url: str) -> list[str]:
                 found.append(url)
 
     _walk(data, visit)
-    return list(dict.fromkeys(found))[:MAX_CATALOG_SPECS]
+    # A catalog may list documentation pages alongside description documents — Zoom's
+    # service-desc links point at HTML guides. Keep only what could be a spec, or the
+    # probe spends dozens of requests learning that each page is HTML.
+    plausible = [u for u in dict.fromkeys(found)
+                 if re.search(r"\.(json|ya?ml)($|[?#])", u, re.I) or _SPEC_HINT_RE.search(u)]
+    return plausible[:MAX_CATALOG_SPECS]
 
 
 def config_urls(seed_url: str) -> list[str]:
