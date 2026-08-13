@@ -77,3 +77,44 @@ def test_two_pages_documenting_the_same_route_get_distinct_filenames(tmp_path):
     assert len(set(names)) == 2
     for name in names:
         assert (ws.documents_dir / name).exists()
+
+
+def test_multiline_summary_does_not_break_front_matter(tmp_path):
+    """OpenAI's spec has multi-line operation summaries; a raw newline in YAML
+    swallows every key written after it, sourceUrl included."""
+    from rag_skill.adapters.base import Source, Workspace
+    from rag_skill.normalize import normalize
+
+    ws = Workspace(root=tmp_path / "ws")
+    raw = RawDoc(raw_type="openapi-operation", source_id="s1",
+                 source_url="https://x.dev/spec.json#operation/createChatCompletion",
+                 content={"method": "POST", "path": "/chat/completions", "servers": [],
+                          "security_schemes": {},
+                          "operation": {"operationId": "createChatCompletion",
+                                        "summary": "**New project?**\nTry Responses.\n",
+                                        "responses": {}}})
+    src = Source(id="s1", location="https://x.dev/spec.json", adapter="openapi")
+
+    ds = normalize([raw], [src], name="x", ws=ws)
+
+    body = (ws.documents_dir / ds.documents[0].filename).read_text()
+    header = body.split("---")[1]
+    assert "sourceUrl:" in header
+    assert "\nTry Responses." not in header
+
+
+def test_root_relative_links_point_at_the_documentation_site(tmp_path):
+    from rag_skill.adapters.base import Source, Workspace
+    from rag_skill.normalize import normalize
+
+    ws = Workspace(root=tmp_path / "ws")
+    raw = _page("See [the guide](/docs/guides/auth) and [x](https://other.dev/a).\n",
+                "https://platform.x.dev/docs/api-reference", "Intro")
+    src = Source(id="s1", location="https://platform.x.dev/docs/api-reference",
+                 adapter="llmstxt")
+
+    ds = normalize([raw], [src], name="x", ws=ws)
+
+    body = (ws.documents_dir / ds.documents[0].filename).read_text()
+    assert "](https://platform.x.dev/docs/guides/auth)" in body
+    assert "](https://other.dev/a)" in body

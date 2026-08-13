@@ -104,15 +104,19 @@ def test_scope_narrows_a_deep_seed_to_its_own_section():
     assert len(scoped) == 6
 
 
-def test_scope_leaves_a_shallow_seed_alone():
-    # docs.stripe.com/api names the whole API; scoping would drop every guide.
+def test_scope_keeps_but_reorders_for_a_shallow_seed():
+    # docs.stripe.com/api names the whole API; dropping every guide would be wrong,
+    # but the reference pages should still survive a --max-pages cut.
     from rag_skill.adapters.llmstxt import scope_to_seed
     from rag_skill.webindex import LlmsEntry
 
-    entries = [LlmsEntry(title="a", url="https://x.dev/api/charges")]
-    entries += [LlmsEntry(title=str(i), url=f"https://x.dev/guides/g{i}") for i in range(20)]
+    guides = [LlmsEntry(title=str(i), url=f"https://x.dev/guides/g{i}") for i in range(20)]
+    refs = [LlmsEntry(title=f"r{i}", url=f"https://x.dev/api/r{i}") for i in range(6)]
 
-    assert len(scope_to_seed(entries, "https://x.dev/api")) == 21
+    ordered = scope_to_seed(guides + refs, "https://x.dev/api")
+
+    assert len(ordered) == 26
+    assert [e.url for e in ordered[:6]] == [e.url for e in refs]
 
 
 def test_scope_keeps_everything_when_the_section_is_too_small():

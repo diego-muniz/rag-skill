@@ -32,16 +32,21 @@ def scope_to_seed(entries: list[LlmsEntry], seed_url: str) -> list[LlmsEntry]:
 
     A shallow seed is left alone. `docs.stripe.com/api` names the whole API rather
     than a corner of it, and scoping there would throw away every guide on the site.
+    Its entries are still *ordered* so the seed's own section comes first, which is
+    what makes `--max-pages` cut the least relevant pages rather than arbitrary ones.
     """
     segments = [s for s in urlparse(seed_url).path.split("/") if s]
-    if len(segments) < 2:
+    if not segments:
         return entries
     for depth in range(len(segments), 0, -1):
-        prefix = "/" + "/".join(segments[:depth])
-        scoped = [e for e in entries
-                  if urlparse(e.url).path.rstrip("/").startswith(prefix.rstrip("/"))]
-        if len(scoped) >= MIN_SCOPED_ENTRIES:
+        prefix = ("/" + "/".join(segments[:depth])).rstrip("/")
+        scoped = [e for e in entries if urlparse(e.url).path.rstrip("/").startswith(prefix)]
+        if len(scoped) < MIN_SCOPED_ENTRIES:
+            continue
+        if len(segments) >= 2:
             return scoped
+        rest = [e for e in entries if e not in scoped]
+        return scoped + rest
     return entries
 
 

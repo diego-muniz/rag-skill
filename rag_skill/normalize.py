@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from urllib.parse import urlparse
 
 from rag_skill.adapters.base import RawDoc, Source, Workspace
 from rag_skill.docset import (
@@ -86,6 +87,31 @@ def _set_content_hash_unquoted(text: str, content_hash: str) -> str:
     return f"---\n{block}\n---\n" + text[m.end():]
 
 
+_ROOT_LINK_RE = re.compile(r"(\]\()(/(?!/)[^)\s]*)(\))")
+
+
+def _link_origin(sources: list[Source]) -> str:
+    """The documentation site these sources describe, for resolving its own links."""
+    for src in sources:
+        if src.location.startswith(("http://", "https://")):
+            parsed = urlparse(src.location)
+            if parsed.netloc and "githubusercontent" not in parsed.netloc:
+                return f"{parsed.scheme}://{parsed.netloc}"
+    return ""
+
+
+def _absolutize_links(text: str, origin: str) -> str:
+    """Point root-relative links at the site they were written for.
+
+    Specs and pages link to their own docs with `](/docs/guides/...)`. Copied into a
+    skill those resolve nowhere, which is exactly the invented-link failure the
+    generated skill promises to avoid.
+    """
+    if not origin:
+        return text
+    return _ROOT_LINK_RE.sub(lambda m: f"{m.group(1)}{origin}{m.group(2)}{m.group(3)}", text)
+
+
 def normalize(raw_docs: list[RawDoc], sources: list[Source], name: str, ws: Workspace) -> DocSet:
     facts: dict = {"authSchemes": [], "servers": [], "apiVersions": [], "counts": {}}
     metas: list[DocumentMeta] = []
@@ -105,6 +131,7 @@ def normalize(raw_docs: list[RawDoc], sources: list[Source], name: str, ws: Work
         metas.append(meta)
 
     ensure_unique(metas)
+    origin = _link_origin(sources)
 
     for i, meta in enumerate(metas):
         raw = bodies[i]
@@ -114,6 +141,7 @@ def normalize(raw_docs: list[RawDoc], sources: list[Source], name: str, ws: Work
             text = render_endpoint(meta, raw.content)
         else:
             text = _guide_body(raw, meta)
+        text = _absolutize_links(text, origin)
         meta.content_hash = sha256_text(text)
         text = _set_content_hash_unquoted(text, meta.content_hash)
         (ws.documents_dir / meta.filename).write_text(text, encoding="utf-8")

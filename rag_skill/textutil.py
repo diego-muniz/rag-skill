@@ -30,12 +30,17 @@ def _fm_value(value: object) -> str:
         return "null"
     s = str(value)
     needs_quoting = (
-        re.search(r"[:#\[\]{}'\"\\]|^\s|\s$|^/", s)
+        re.search(r"[:#\[\]{}'\"\\]|[\n\r\t]|^\s|\s$|^/", s)
         or s.lower() in _YAML_AMBIGUOUS
         or re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", s)
     )
     if needs_quoting:
-        return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        # Newlines must be escaped, not emitted raw: OpenAI's spec has multi-line
+        # operation summaries, and a raw newline ends the field — silently swallowing
+        # every key written after it, sourceUrl included.
+        escaped = (s.replace("\\", "\\\\").replace('"', '\\"')
+                   .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t"))
+        return '"' + escaped + '"'
     return s
 
 
