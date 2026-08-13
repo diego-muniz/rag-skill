@@ -118,3 +118,24 @@ def test_root_relative_links_point_at_the_documentation_site(tmp_path):
     body = (ws.documents_dir / ds.documents[0].filename).read_text()
     assert "](https://platform.x.dev/docs/guides/auth)" in body
     assert "](https://other.dev/a)" in body
+
+
+def test_links_inside_a_title_are_absolutized(tmp_path):
+    """Titles come from spec summaries and are copied into INDEX.md."""
+    from rag_skill.adapters.base import Source, Workspace
+    from rag_skill.normalize import normalize
+
+    ws = Workspace(root=tmp_path / "ws")
+    raw = RawDoc(raw_type="openapi-operation", source_id="s1",
+                 source_url="https://x.dev/spec.json#operation/create",
+                 content={"method": "POST", "path": "/chat", "servers": [],
+                          "security_schemes": {},
+                          "operation": {"operationId": "create",
+                                        "summary": "Try [Responses](/docs/api-reference/responses).",
+                                        "responses": {}}})
+    src = Source(id="s1", location="https://platform.x.dev/docs/api-reference",
+                 adapter="llmstxt")
+
+    ds = normalize([raw], [src], name="x", ws=ws)
+
+    assert "](https://platform.x.dev/docs/api-reference/responses)" in ds.documents[0].title

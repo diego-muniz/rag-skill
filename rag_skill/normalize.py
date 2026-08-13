@@ -135,6 +135,9 @@ def normalize(raw_docs: list[RawDoc], sources: list[Source], name: str, ws: Work
 
     for i, meta in enumerate(metas):
         raw = bodies[i]
+        # Titles come from spec summaries, which may themselves contain links; they
+        # are copied into INDEX.md and the module READMEs.
+        meta.title = _absolutize_links(meta.title, origin)
         # An endpoint recovered from prose has no operation object to render from —
         # its body is the page itself, with the method and path in the front matter.
         if raw.raw_type == "openapi-operation":
