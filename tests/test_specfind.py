@@ -115,3 +115,10 @@ def test_known_specs_match_by_host_suffix():
 def test_known_catalog_lookup():
     assert known_catalog_for("https://developers.hubspot.com/docs/api/overview")
     assert known_catalog_for("https://example.com") is None
+
+
+def test_escaped_json_props_are_scanned():
+    # Next.js inlines page props as an escaped JSON string.
+    html = r'<script>self.__next_f.push([1,"{\"specUrl\":\"/openapi-spec/cloud.json\"}"])</script>'
+    assert spec_urls_from_html(html, "https://docs.x.dev/") == [
+        "https://docs.x.dev/openapi-spec/cloud.json"]

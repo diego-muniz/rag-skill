@@ -14,6 +14,16 @@ _FORMAT_EXAMPLES = {
 }
 
 
+def _dumps(value: Any, indent: int | None = None) -> str:
+    """JSON for an example value pulled out of a spec.
+
+    A YAML spec yields Python objects JSON has no notion of — an unquoted
+    `default: 2024-01-01` parses as a `date`. Render those as their string form
+    rather than failing the whole build over one example.
+    """
+    return json.dumps(value, indent=indent, ensure_ascii=False, default=str)
+
+
 def example_from_schema(schema: dict | None, depth: int = 0) -> Any:
     if not isinstance(schema, dict) or depth > 8:
         return None
@@ -123,7 +133,7 @@ def _body_sections(op: dict) -> str:
     for ctype, media in rb.get("content", {}).items():
         schema = media.get("schema", {})
         out += [f"**Content-Type:** `{ctype}`", "",
-                "```json", json.dumps(example_from_schema(schema), indent=2, ensure_ascii=False), "```", ""]
+                "```json", _dumps(example_from_schema(schema), indent=2), "```", ""]
         rows = _field_reference(schema)
         if rows:
             out += ["### Field reference", "",
@@ -140,7 +150,7 @@ def _responses_section(op: dict) -> str:
         out.append(f"### `{status}` — {resp.get('description', '')}")
         for _, media in resp.get("content", {}).items():
             out += ["", "```json",
-                    json.dumps(example_from_schema(media.get("schema", {})), indent=2, ensure_ascii=False),
+                    _dumps(example_from_schema(media.get("schema", {})), indent=2),
                     "```"]
             break
         out.append("")
@@ -154,7 +164,7 @@ def _curl_example(meta: DocumentMeta, op: dict, full_url: str | None, schemes: d
         lines.append("  -H 'Authorization: Bearer <API_KEY>' \\")
     if op.get("requestBody"):
         media = next(iter(op["requestBody"].get("content", {}).values()), {})
-        body = json.dumps(example_from_schema(media.get("schema", {})), ensure_ascii=False)
+        body = _dumps(example_from_schema(media.get("schema", {})))
         lines += ["  -H 'Content-Type: application/json' \\", f"  -d '{body}'"]
     else:
         lines[-1] = lines[-1].rstrip(" \\")

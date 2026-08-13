@@ -58,8 +58,13 @@ def _abs(base: str, ref: str) -> str | None:
 def spec_urls_from_html(html: str, base_url: str) -> list[str]:
     """Spec URLs advertised by the page itself (attributes, JS constants, links)."""
     found: list[str] = []
+    # Next.js and friends inline their props as an escaped JSON string, so the
+    # interesting keys read `\"specUrl\":\"...\"` in the raw markup.
+    haystacks = [html]
+    if '\\"' in html:
+        haystacks.append(html.replace('\\"', '"'))
     for regex in (_ATTR_SPEC_RE, _PATHY_SPEC_RE):
-        for ref in regex.findall(html):
+        for ref in {r for h in haystacks for r in regex.findall(h)}:
             if not re.search(r"\.(json|ya?ml)($|[?#])", ref, re.I):
                 continue
             url = _abs(base_url, ref)

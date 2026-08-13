@@ -111,3 +111,31 @@ def test_render_mutually_recursive_schema(tmp_path):
                         tag="T", filename="POST-x.md")
     text = render_endpoint(meta, op.content)  # must not raise
     assert "## Request Body" in text
+
+
+def test_yaml_date_example_does_not_break_rendering():
+    """An unquoted date in a YAML spec parses as datetime.date, which JSON cannot encode."""
+    import datetime as dt
+
+    from rag_skill.docset import DocumentMeta
+    from rag_skill.render.openapi_md import render_endpoint
+
+    meta = DocumentMeta(id="GET-reports", kind="endpoint", title="Get report",
+                        source_id="s1", source_url="https://x.dev/spec.yaml",
+                        method="GET", path="/reports", filename="GET-reports.md")
+    content = {
+        "method": "GET", "path": "/reports", "servers": [], "security_schemes": {},
+        "operation": {
+            "operationId": "getReport",
+            "parameters": [{"name": "since", "in": "query",
+                            "schema": {"type": "string", "example": dt.date(2024, 1, 1)}}],
+            "responses": {"200": {"content": {"application/json": {
+                "schema": {"type": "object",
+                           "properties": {"day": {"type": "string",
+                                                  "example": dt.date(2024, 1, 1)}}}}}}},
+        },
+    }
+
+    text = render_endpoint(meta, content)
+
+    assert "2024-01-01" in text
