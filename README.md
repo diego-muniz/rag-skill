@@ -137,9 +137,25 @@ one spec per product), while several versions or formats of the *same* API colla
 newest. Force a choice with `--api-version v2 | legacy | all`.
 
 **No spec at all?** The reference pages still state the operation, so `rag-skill` recovers
-the method and path from the page itself — a `POST /v2/payments` heading, a table cell, or
-the cURL sample — and emits those pages as endpoints with `method`/`path` front matter
-instead of as undifferentiated prose. This is plain parsing: no model is involved.
+the method and path from the page itself and emits those pages as endpoints with
+`method`/`path` front matter instead of as undifferentiated prose. This is plain parsing:
+no model is involved.
+
+Evidence is weighed rather than pattern-matched, because the same page shapes appear in
+tutorials that merely *call* an API:
+
+| Evidence | Example | Counts on its own |
+|---|---|---|
+| Heading | `## POST /v2/payments` | yes |
+| Opening declaration | page begins `**POST /v1/conta-simplificada**` | yes |
+| Fenced request line | ```` ```\nGET /me/messages\n``` ```` | yes |
+| Verb then URL | `POST` then `` `https://api.vercel.com/v13/deployments` `` | in a reference section |
+| Table cell / inline | `` `POST /v3/smtp/email` `` | in a reference section |
+| cURL sample | `curl -X GET …` | only when the samples agree |
+
+A page that documents *many* operations — Stark Bank puts 143 on one page — is split into
+one document per operation, using the section headings. A tutorial whose steps each show a
+request is not split, and a single-endpoint page is left whole.
 
 ## Output layout
 

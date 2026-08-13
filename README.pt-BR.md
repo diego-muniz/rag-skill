@@ -138,9 +138,25 @@ do fornecedor com uma spec por produto), enquanto várias versões ou formatos d
 colapsam para a mais nova. Force a escolha com `--api-version v2 | legacy | all`.
 
 **Nenhuma spec?** As páginas de referência ainda declaram a operação, então o `rag-skill`
-recupera método e caminho da própria página — um título `POST /v2/payments`, uma célula de
-tabela, ou o exemplo cURL — e emite essas páginas como endpoints com front matter
-`method`/`path`, em vez de prosa indistinta. Isso é parsing puro: nenhum modelo envolvido.
+recupera método e caminho da própria página e emite essas páginas como endpoints com front
+matter `method`/`path`, em vez de prosa indistinta. Isso é parsing puro: nenhum modelo
+envolvido.
+
+A evidência é **pesada**, não apenas casada por padrão, porque as mesmas formas aparecem em
+tutoriais que só *chamam* a API:
+
+| Evidência | Exemplo | Vale sozinha |
+|---|---|---|
+| Título | `## POST /v2/payments` | sim |
+| Declaração de abertura | página começa com `**POST /v1/conta-simplificada**` | sim |
+| Request line em fence | ```` ```\nGET /me/messages\n``` ```` | sim |
+| Verbo e depois URL | `POST` e `` `https://api.vercel.com/v13/deployments` `` | em seção de referência |
+| Célula de tabela / inline | `` `POST /v3/smtp/email` `` | em seção de referência |
+| Exemplo cURL | `curl -X GET …` | só se os exemplos concordarem |
+
+Uma página que documenta *várias* operações — o Stark Bank coloca 143 numa página só — é
+dividida em um documento por operação, usando os títulos de seção. Um tutorial cujos passos
+mostram requisições não é dividido, e uma página de endpoint único fica intacta.
 
 ## Estrutura gerada
 
