@@ -21,6 +21,22 @@ class DetectPlan(BaseModel):
     notes: list[str] = Field(default_factory=list)
 
 
+# An llms.txt this much smaller than the sitemap is an index of a few landing pages,
+# not of the documentation.
+STUB_RATIO = 5
+STUB_MIN_SITEMAP = 20
+
+
+def _llms_is_a_stub(entries: int, sitemap_pages: int) -> bool:
+    """True when llms.txt indexes a token few pages of a much larger site.
+
+    llms.txt is the better source when it covers the docs — clean markdown, no
+    scraping. Netlify's indexes 5 pages of 417, and Intercom's 6 of 6737; taking
+    them at face value means never reaching a single reference page.
+    """
+    return sitemap_pages >= STUB_MIN_SITEMAP and sitemap_pages > STUB_RATIO * max(entries, 1)
+
+
 def detect(seed_url: str, session: FetchSession, api_version: str | None = None,
            renderer=None, extra_specs: list[str] | None = None) -> DetectPlan:
     plan = DetectPlan(seed=seed_url)
@@ -60,16 +76,21 @@ def detect(seed_url: str, session: FetchSession, api_version: str | None = None,
     # discovery a single confirmed fetch instead of a guess.
     probe_src = Source(id="probe", location=seed_url, adapter="probe")
     llms = LlmsTxtAdapter(session).probe(probe_src)
-    llms_specs: list[str] = []
-    if llms.score >= 0.5:
+    llms_specs = list(llms.metadata.get("specs", []))
+    crawl = CrawlAdapter(session).probe(probe_src)
+    llms_entries = llms.metadata.get("entries", 0)
+    crawl_pages = crawl.metadata.get("pages", 0)
+
+    if llms.score >= 0.5 and not _llms_is_a_stub(llms_entries, crawl_pages):
         plan.content_adapter = "llmstxt"
-        plan.content_pages = llms.metadata.get("entries", 0)
-        llms_specs = list(llms.metadata.get("specs", []))
-    else:
-        crawl = CrawlAdapter(session).probe(probe_src)
-        if crawl.score > 0:
-            plan.content_adapter = "crawl"
-            plan.content_pages = crawl.metadata.get("pages", 0)
+        plan.content_pages = llms_entries
+    elif crawl.score > 0:
+        plan.content_adapter = "crawl"
+        plan.content_pages = crawl_pages
+        if llms_entries:
+            plan.notes.append(
+                f"llms.txt indexes only {llms_entries} page(s) but the sitemap lists "
+                f"{crawl_pages} — crawling instead, to reach the reference pages")
 
     plan.specs = discover_specs(seed_url, session, seed_html, xhr_json=xhr_json,
                                 extra_urls=list(extra_specs or []) + llms_specs,

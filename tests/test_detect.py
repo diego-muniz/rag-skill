@@ -59,3 +59,16 @@ def test_detect_dead_host_short_circuits():
     assert time.monotonic() - t0 < 2.0
     assert plan.chosen_specs == [] and plan.content_adapter is None
     assert any("unreachable" in n for n in plan.notes)
+
+
+def test_llms_stub_detection():
+    from rag_skill.detect import _llms_is_a_stub
+
+    # Netlify: 5 indexed pages, 417 in the sitemap. Intercom: 6 of 6737.
+    assert _llms_is_a_stub(5, 417)
+    assert _llms_is_a_stub(6, 6737)
+    # Comparable coverage, or a small site: llms.txt is the better source.
+    assert not _llms_is_a_stub(20, 16)
+    assert not _llms_is_a_stub(8, 17)
+    assert not _llms_is_a_stub(10, 2)
+    assert not _llms_is_a_stub(300, 900)
