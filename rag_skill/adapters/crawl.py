@@ -5,7 +5,7 @@ from urllib.parse import urljoin, urlparse
 
 from rag_skill.adapters.base import ProbeResult, RawDoc, Source, Workspace
 from rag_skill.adapters.platform import fetch_page_markdown
-from rag_skill.apiref import page_metadata
+from rag_skill.apiref import page_documents
 from rag_skill.convert import html_to_text
 from rag_skill.net import FetchBlockedError, FetchSession
 from rag_skill.webindex import endpoint_slug_from_path, parse_sitemap
@@ -144,7 +144,7 @@ class CrawlAdapter:
                                                      for d in structured)
                 docs.extend(structured)
                 continue
-            docs.append(RawDoc(raw_type="html-page", source_id=source.id, source_url=url,
-                               content=md,
-                               metadata={"title": title, **page_metadata(md, url, title)}))
+            for body, meta in page_documents(md, url, title):
+                docs.append(RawDoc(raw_type="html-page", source_id=source.id,
+                                   source_url=url, content=body, metadata=meta))
         return docs

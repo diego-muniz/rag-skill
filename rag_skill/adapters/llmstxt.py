@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 from rag_skill.adapters.base import ProbeResult, RawDoc, Source, Workspace
 from rag_skill.adapters.platform import fetch_page_markdown
-from rag_skill.apiref import page_metadata
+from rag_skill.apiref import page_documents
 from rag_skill.net import FetchBlockedError, FetchSession
 from rag_skill.webindex import (
     LlmsEntry,
@@ -156,9 +156,7 @@ class LlmsTxtAdapter:
                 docs.extend(structured)
                 continue
             page_title = entry.title or title
-            docs.append(RawDoc(raw_type="md-file", source_id=source.id, source_url=entry.url,
-                               content=md,
-                               metadata={"title": page_title,
-                                         "section_label": entry.section,
-                                         **page_metadata(md, entry.url, page_title)}))
+            for body, meta in page_documents(md, entry.url, page_title, entry.section):
+                docs.append(RawDoc(raw_type="md-file", source_id=source.id,
+                                   source_url=entry.url, content=body, metadata=meta))
         return docs

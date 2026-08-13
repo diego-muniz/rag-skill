@@ -175,3 +175,50 @@ def test_api_prefixed_path_segments_count_as_reference():
     assert looks_like_reference_url("https://dev.efipay.com.br/docs/api-pix/endpoints")
     assert looks_like_reference_url("https://x.dev/docs/api-abertura-de-contas/cadastro")
     assert not looks_like_reference_url("https://x.dev/blog/apiary-vs-swagger")
+
+
+def test_page_documenting_many_operations_splits_into_sections():
+    """Stark Bank puts 143 operations on one page: heading, declaration, body."""
+    from rag_skill.apiref import page_documents, split_operations
+
+    md = (
+        "# API Reference\n\n"
+        "### Create a Workspace\n\n`POST /v2/workspace`\n\nCreate a brand new Workspace.\n\n"
+        "### List Workspaces\n\n`GET /v2/workspace`\n\nReceive a list of Workspaces.\n\n"
+        "### Get a Workspace\n\n`GET /v2/workspace/:id`\n\nReceive a single Workspace.\n"
+    )
+
+    sections = split_operations(md)
+
+    assert [(op.method, op.path) for op, _, _ in sections] == [
+        ("POST", "/v2/workspace"), ("GET", "/v2/workspace"), ("GET", "/v2/workspace/:id")]
+    assert sections[0][1] == "Create a Workspace"
+    assert "brand new Workspace" in sections[0][2]
+    assert "List Workspaces" not in sections[0][2]
+
+    docs = page_documents(md, "https://docs.starkbank.com/api.md", "API Reference")
+    assert len(docs) == 3
+    assert docs[0][1]["operation"]["path"] == "/v2/workspace"
+    assert docs[0][1]["title"] == "Create a Workspace"
+
+
+def test_a_single_endpoint_page_is_not_split():
+    from rag_skill.apiref import page_documents
+
+    md = ("# Create a Message\n\n## POST /v1/messages\n\nSend a message.\n\n"
+          "## Parameters\n\nmodel, messages\n\n## Response\n\nA message object.\n")
+    docs = page_documents(md, "https://x.dev/api/messages", "Create a Message")
+    assert len(docs) == 1
+    assert docs[0][1]["operation"]["path"] == "/v1/messages"
+
+
+def test_a_tutorial_with_several_samples_is_not_split():
+    md = (
+        "# Getting started\n\n"
+        "## Step one\n\nRun this:\n\n```\ncurl https://api.x.dev/v1/tokens -d k=1\n```\n\n"
+        "## Step two\n\nThen:\n\n```\ncurl https://api.x.dev/v1/accounts\n```\n"
+    )
+    from rag_skill.apiref import page_documents, split_operations
+
+    assert split_operations(md) == []
+    assert len(page_documents(md, "https://x.dev/docs/getting-started", "Getting started")) == 1

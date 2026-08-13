@@ -250,6 +250,81 @@ def _title_match(ops: list[Operation], url: str, title: str) -> Operation | None
     return scored[0][1]
 
 
+_SECTION_HEADING_RE = re.compile(r"^(#{2,6})[ \t]+(?P<title>.+?)[ \t]*#*$", re.M)
+# Below this, splitting a page is not worth the risk of mistaking a tutorial's steps
+# for an API surface.
+MIN_SPLIT_SECTIONS = 2
+_STRUCTURAL = ("heading", "lead", "request-line", "block", "line")
+
+
+def split_operations(markdown: str) -> list[tuple[Operation, str, str]]:
+    """Split a page that documents several operations into one section per operation.
+
+    Some references put the whole API on one page: Stark Bank's lists 143 operations,
+    each as a heading followed by its declaration. Emitting that as a single guide
+    loses every one of them, and calling the page one endpoint is worse. Each section
+    that opens by declaring an operation becomes its own document.
+
+    Returns (operation, section title, section markdown), or an empty list when the
+    page is not shaped that way.
+    """
+    headings = list(_SECTION_HEADING_RE.finditer(markdown))
+    if len(headings) < MIN_SPLIT_SECTIONS:
+        return []
+    out: list[tuple[Operation, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for i, heading in enumerate(headings):
+        end = headings[i + 1].start() if i + 1 < len(headings) else len(markdown)
+        section = markdown[heading.start():end]
+        op = _section_operation(section)
+        if op is None or op.key() in seen:
+            continue
+        seen.add(op.key())
+        out.append((op, heading.group("title").strip(), section))
+    return out if len(out) >= MIN_SPLIT_SECTIONS else []
+
+
+def _section_operation(section: str) -> Operation | None:
+    """The operation a section declares up front, or None.
+
+    The declaration has to be structural and near the top: a cURL sample halfway
+    through a section is an illustration, not a heading for it.
+    """
+    ops = [o for o in extract_operations(section) if o.evidence in _STRUCTURAL]
+    if not ops:
+        return None
+    best = max(ops, key=lambda o: o.confidence)
+    if best.confidence < 0.8:
+        return None
+    # The declaration must sit in the section's opening, not buried in its body.
+    lead = section[:600]
+    if not any(o.path in lead for o in ops if o.key() == best.key()):
+        return None
+    return best
+
+
+def page_documents(markdown: str, url: str, title: str = "",
+                   section_label: str = "") -> list[tuple[str, dict]]:
+    """The documents one fetched page yields: usually one, sometimes one per operation."""
+    sections = split_operations(markdown)
+    if sections:
+        return [(body, _operation_metadata(op, heading or f"{op.method} {op.path}",
+                                           section_label))
+                for op, heading, body in sections]
+    meta = {"title": title, "section_label": section_label}
+    meta.update(page_metadata(markdown, url, title))
+    return [(markdown, meta)]
+
+
+def _operation_metadata(op: Operation, title: str, section_label: str) -> dict:
+    meta = {"title": title, "section_label": section_label,
+            "operation": {"method": op.method, "path": op.path,
+                          "evidence": op.evidence, "confidence": op.confidence}}
+    if op.server:
+        meta["server"] = op.server
+    return meta
+
+
 def page_metadata(markdown: str, url: str, title: str = "") -> dict:
     """Extra RawDoc metadata for a documentation page: its operation, if it has one."""
     op = primary_operation(markdown, url=url, title=title)
