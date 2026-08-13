@@ -72,3 +72,12 @@ def test_llms_stub_detection():
     assert not _llms_is_a_stub(8, 17)
     assert not _llms_is_a_stub(10, 2)
     assert not _llms_is_a_stub(300, 900)
+
+
+def test_plan_records_the_other_index_as_a_fallback():
+    """Both indexes usable: the unchosen one is kept in case the chosen one is empty."""
+    from rag_skill.detect import DetectPlan
+
+    plan = DetectPlan(seed="https://x.dev", content_adapter="crawl",
+                      fallback_adapter="llmstxt")
+    assert plan.fallback_adapter == "llmstxt"

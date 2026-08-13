@@ -272,7 +272,8 @@ def build(
                 if plan.content_adapter:
                     content_sources.append(Source(
                         id=_next_id(), location=loc, adapter=plan.content_adapter,
-                        options={"platform": plan.platform, "max_pages": max_pages}))
+                        options={"platform": plan.platform, "max_pages": max_pages,
+                                 "fallback_adapter": plan.fallback_adapter}))
                     detected_pages += plan.content_pages
 
             spec_adapters = {
@@ -301,7 +302,17 @@ def build(
                                 "crawl": CrawlAdapter(session, renderer=renderer)}
             for src in content_sources:
                 src.options.setdefault("skip_slugs", skip_slugs)
-                raw_docs.extend(content_adapters[src.adapter].ingest(src, ws))
+                produced = content_adapters[src.adapter].ingest(src, ws)
+                fallback = src.options.get("fallback_adapter")
+                if not produced and fallback:
+                    # The chosen index led nowhere — Netlify's sitemap lists 417 pages
+                    # that are all empty JS shells, while its llms.txt serves real
+                    # markdown. Try the other index before giving up on the source.
+                    typer.secho(f"note: {src.adapter} ingested nothing from {src.location} "
+                                f"— retrying with {fallback}", fg="yellow")
+                    src.adapter = fallback
+                    produced = content_adapters[fallback].ingest(src, ws)
+                raw_docs.extend(produced)
         finally:
             for url in session.robots_exempt_used:
                 if url not in ws.report.robots_exempt:

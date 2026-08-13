@@ -18,6 +18,10 @@ class DetectPlan(BaseModel):
     chosen_specs: list[SpecCandidate] = Field(default_factory=list)
     content_adapter: str | None = None
     content_pages: int = 0
+    # The other content adapter, when both look usable — tried if the first ingests
+    # nothing. Netlify's sitemap lists 417 pages that are all empty JS shells, while
+    # its llms.txt, small as it is, serves real markdown.
+    fallback_adapter: str | None = None
     notes: list[str] = Field(default_factory=list)
 
 
@@ -84,13 +88,19 @@ def detect(seed_url: str, session: FetchSession, api_version: str | None = None,
     if llms.score >= 0.5 and not _llms_is_a_stub(llms_entries, crawl_pages):
         plan.content_adapter = "llmstxt"
         plan.content_pages = llms_entries
+        if crawl.score > 0:
+            plan.fallback_adapter = "crawl"
     elif crawl.score > 0:
         plan.content_adapter = "crawl"
         plan.content_pages = crawl_pages
-        if llms_entries:
+        if llms.score >= 0.5:
+            plan.fallback_adapter = "llmstxt"
             plan.notes.append(
                 f"llms.txt indexes only {llms_entries} page(s) but the sitemap lists "
                 f"{crawl_pages} — crawling instead, to reach the reference pages")
+    elif llms.score > 0:
+        plan.content_adapter = "llmstxt"
+        plan.content_pages = llms_entries
 
     plan.specs = discover_specs(seed_url, session, seed_html, xhr_json=xhr_json,
                                 extra_urls=list(extra_specs or []) + llms_specs,
