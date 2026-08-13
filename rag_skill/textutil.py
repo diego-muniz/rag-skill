@@ -15,9 +15,25 @@ def path_slug(path: str) -> str:
     return slugify(cleaned.replace("/", "-").replace("_", "-"))
 
 
+# Filesystems cap a single name at 255 bytes. Leave room for the method prefix, the
+# extension, and the suffixes ensure_unique appends to break collisions.
+MAX_STEM = 100
+
+
+def clamp_stem(stem: str) -> str:
+    """Shorten a filename stem to something every filesystem accepts.
+
+    Mercado Livre's titles run past 255 characters, which is not a valid filename
+    anywhere — the build died with "File name too long" partway through writing.
+    """
+    if len(stem) <= MAX_STEM:
+        return stem
+    return stem[:MAX_STEM].rstrip("-")
+
+
 def endpoint_filename(method: str, path: str, version_suffix: str | None = None) -> str:
     suffix = f"--{version_suffix}" if version_suffix else ""
-    return f"{method.upper()}-{path_slug(path)}{suffix}.md"
+    return f"{method.upper()}-{clamp_stem(path_slug(path))}{suffix}.md"
 
 
 _YAML_AMBIGUOUS = {"true", "false", "yes", "no", "on", "off", "null", "~", ""}

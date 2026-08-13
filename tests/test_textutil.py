@@ -58,3 +58,23 @@ def test_set_front_matter_field_first():
     doc = "---\ntitle: X\n---\n\n# Body\n"
     out = set_front_matter_field(doc, "module", "accounts", first=True)
     assert out.startswith("---\nmodule: accounts\ntitle: X\n")
+
+
+def test_long_titles_and_paths_produce_writable_filenames(tmp_path):
+    """Mercado Livre's titles exceed the 255-byte filename limit."""
+    from rag_skill.textutil import clamp_stem, endpoint_filename, slugify
+
+    title = "Como consultar o status de uma ordem de venda " * 8
+    stem = clamp_stem(slugify(title))
+    assert len(stem) <= 100
+    assert not stem.endswith("-")
+
+    name = endpoint_filename("POST", "/" + "/".join(["segmento-muito-longo"] * 20))
+    assert len(name) <= 120
+    (tmp_path / name).write_text("x")  # must be writable on a real filesystem
+
+
+def test_short_names_are_untouched():
+    from rag_skill.textutil import endpoint_filename
+
+    assert endpoint_filename("GET", "/v1/things") == "GET-v1-things.md"

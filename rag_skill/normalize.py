@@ -14,7 +14,7 @@ from rag_skill.docset import (
     sha256_text,
 )
 from rag_skill.render.openapi_md import render_endpoint
-from rag_skill.textutil import endpoint_filename, slugify
+from rag_skill.textutil import clamp_stem, endpoint_filename, slugify
 
 
 def _endpoint_meta(raw: RawDoc) -> DocumentMeta:
@@ -39,7 +39,7 @@ def _endpoint_meta(raw: RawDoc) -> DocumentMeta:
 
 def _guide_meta(raw: RawDoc) -> DocumentMeta:
     title = raw.metadata.get("title") or raw.source_url.rstrip("/").rsplit("/", 1)[-1]
-    slug = slugify(title) or "untitled"
+    slug = clamp_stem(slugify(title)) or "untitled"
     meta = DocumentMeta(
         id=slug, kind=classify_kind(raw), title=title,
         source_id=raw.source_id, source_url=raw.source_url,
