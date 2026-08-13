@@ -40,6 +40,7 @@ class FetchSession:
         self._client = httpx.Client(timeout=timeout, follow_redirects=True,
                                     headers={"User-Agent": user_agent})
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+        self.robots_exempt_used: list[str] = []
         self._next_slot: dict[str, float] = {}
         self._lock = threading.Lock()
         if cache_dir:
@@ -87,11 +88,23 @@ class FetchSession:
         if wait > 0:
             time.sleep(wait)
 
-    def get(self, url: str) -> FetchResult:
-        if self.respect_robots:
+    def get(self, url: str, *, robots_exempt: bool = False) -> FetchResult:
+        """Fetch a URL.
+
+        `robots_exempt` is for the narrow case of a single machine-readable API
+        descriptor (an OpenAPI spec or a spec catalog) that the vendor publishes and
+        documents publicly, but that sits on an API host whose robots.txt blanket-
+        disallows crawlers. It fetches one named document, never a crawl, and every
+        use is recorded in the build report.
+        """
+        if self.respect_robots and not robots_exempt:
             rp = self._robots_for(url)
             if rp is not None and not rp.can_fetch(self.user_agent, url):
                 raise FetchBlockedError(f"robots.txt disallows {url} (use --ignore-robots for internal docs)")
+        if robots_exempt and self.respect_robots:
+            with self._lock:
+                if url not in self.robots_exempt_used:
+                    self.robots_exempt_used.append(url)
 
         cpath = self._cache_path(url)
         if cpath and cpath.exists() and not self.refresh:

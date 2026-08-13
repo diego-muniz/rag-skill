@@ -1,0 +1,94 @@
+from rag_skill.apiref import (
+    extract_operations,
+    looks_like_reference_url,
+    page_metadata,
+    primary_operation,
+)
+
+
+def test_heading_operation_wins():
+    md = "# Create a payment\n\n## POST /v2/payments\n\nCreates a payment.\n"
+    op = primary_operation(md, url="https://x.dev/reference/create-payment")
+    assert (op.method, op.path, op.evidence) == ("POST", "/v2/payments", "heading")
+
+
+def test_method_and_path_on_separate_lines():
+    # Square/Fern render the verb and the route as adjacent blocks.
+    md = "Creates a payment using the provided source.\n\nPOST\n\n/v2/payments\n\nDetails.\n"
+    op = primary_operation(md, url="https://x.dev/reference/create-payment")
+    assert (op.method, op.path) == ("POST", "/v2/payments")
+
+
+def test_inline_method_path_line():
+    md = "Send a transactional email.\n\n`POST /v3/smtp/email`\n\nReturns a message id.\n"
+    op = primary_operation(md, url="https://x.dev/reference/sendtransacemail")
+    assert (op.method, op.path) == ("POST", "/v3/smtp/email")
+
+
+def test_table_cell_method_path():
+    md = "| Endpoint | Description |\n|---|---|\n| `POST /v3/events` | Track an event |\n"
+    ops = extract_operations(md)
+    assert ("POST", "/v3/events") in {o.key() for o in ops}
+
+
+def test_curl_without_explicit_method_is_get():
+    md = "```curl\ncurl https://api.stripe.com/v1/charges/ch_1 \\\n  -u sk_test:\n```\n"
+    op = primary_operation(md, url="https://docs.stripe.com/api/charges/retrieve")
+    assert (op.method, op.path, op.server) == ("GET", "/v1/charges/ch_1",
+                                               "https://api.stripe.com")
+
+
+def test_curl_with_data_flag_is_post():
+    md = "```curl\ncurl https://api.stripe.com/v1/charges \\\n  -d amount=1099\n```\n"
+    op = primary_operation(md, url="https://docs.stripe.com/api/charges/create")
+    assert (op.method, op.path) == ("POST", "/v1/charges")
+
+
+def test_explicit_curl_method_beats_body_heuristic():
+    md = "```\ncurl -X DELETE https://api.x.dev/v1/things/42 -d ''\n```\n"
+    op = primary_operation(md, url="https://x.dev/reference/delete-thing")
+    assert (op.method, op.path) == ("DELETE", "/v1/things/42")
+
+
+def test_prose_page_with_many_unrelated_paths_is_not_an_endpoint():
+    md = (
+        "# Getting started\n\nFirst call `curl https://api.x.dev/v1/tokens -d k=1`, then\n"
+        "```\ncurl https://api.x.dev/v1/accounts\n```\nand finally\n"
+        "```\ncurl https://api.x.dev/v1/widgets\n```\n"
+    )
+    assert primary_operation(md, url="https://x.dev/docs/getting-started") is None
+
+
+def test_doc_urls_and_assets_are_not_paths():
+    md = "See [guide](/docs/intro.md)\n\nGET /docs/intro.md\n\nGET /assets/app.js\n"
+    assert extract_operations(md) == []
+
+
+def test_stray_verb_in_prose_is_ignored():
+    md = "You can GET the resource or POST to it. Read more about REST semantics.\n"
+    assert primary_operation(md, url="https://x.dev/docs/rest") is None
+
+
+def test_title_disambiguates_competing_curl_samples():
+    md = (
+        "# Retrieve a customer\n"
+        "```\ncurl https://api.x.dev/v1/customers/cus_1\n```\n"
+        "```\ncurl https://api.x.dev/v1/charges\n```\n"
+    )
+    op = primary_operation(md, url="https://x.dev/api/customers/retrieve",
+                           title="Retrieve a customer")
+    assert op.path == "/v1/customers/cus_1"
+
+
+def test_page_metadata_shape():
+    md = "## GET /v1/things\n\nList things.\n"
+    meta = page_metadata(md, "https://x.dev/reference/list-things", "List things")
+    assert meta["operation"]["method"] == "GET"
+    assert meta["operation"]["path"] == "/v1/things"
+    assert page_metadata("Just prose about things.", "https://x.dev/docs/a") == {}
+
+
+def test_looks_like_reference_url():
+    assert looks_like_reference_url("https://x.dev/api-reference/payments")
+    assert looks_like_reference_url("https://x.dev/reference/create")
+    assert not looks_like_reference_url("https://x.dev/blog/hello")

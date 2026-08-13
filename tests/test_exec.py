@@ -44,3 +44,18 @@ def test_exec_ragskill_home_overrides_output_dir(mini_spec_path, tmp_path, monke
     assert result.exit_code == 0, result.output
     assert (tmp_path / "dev" / "more-us-mini-synctera" / "SKILL.md").exists()
     assert not (tmp_path / "skills").exists()
+
+
+def test_derive_name_skips_generic_docs_subdomains():
+    # The brand is never the "api-docs"/"platform"/"developers" prefix.
+    assert derive_name("https://api-docs.deepseek.com/") == "more-us-deepseek"
+    assert derive_name("https://platform.openai.com/docs/api-reference") == "more-us-openai"
+    assert derive_name("https://developers.celcoin.com.br/reference") == "more-us-celcoin"
+    assert derive_name("https://api.slack.com/methods") == "more-us-slack"
+
+
+def test_derive_name_ignores_public_suffix_labels():
+    assert derive_name("https://docs.hetzner.cloud/") == "more-us-hetzner"
+    assert derive_name("https://shopify.dev/docs/api") == "more-us-shopify"
+    assert derive_name("https://openrouter.ai/docs") == "more-us-openrouter"
+    assert derive_name("https://dev.efipay.com.br/docs") == "more-us-efipay"

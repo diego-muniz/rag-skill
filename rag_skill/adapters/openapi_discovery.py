@@ -1,18 +1,32 @@
 from __future__ import annotations
 
+import json
 import re
 from urllib.parse import urljoin, urlparse
 
 from pydantic import BaseModel
 
 from rag_skill.adapters.openapi import _count_operations, _parse_spec
+from rag_skill.known_specs import known_catalog_for, known_specs_for
 from rag_skill.net import FetchBlockedError, FetchSession
+from rag_skill.specfind import (
+    candidate_paths,
+    catalog_spec_urls,
+    config_urls,
+    embedded_specs_from_html,
+    is_openapi_blob,
+    spec_urls_from_html,
+    spec_urls_from_js,
+)
 
-_COMMON_PATHS = ["/openapi.json", "/openapi.yaml", "/swagger.json",
-                 "/openapi-v1.json", "/openapi-v2.json", "/openapi-v3.json", "/api-docs"]
-_HTML_SPEC_RE = re.compile(r'(?:href|src|spec-url)=["\']([^"\']+\.(?:json|ya?ml))["\']', re.I)
 _TOKEN_RE = re.compile(r"-v(\d+)\.(?:json|ya?ml)$|-v(\d+)$", re.I)
 _SEED_V_RE = re.compile(r"/v(\d+)(?:/|$)")
+_SCRIPT_SRC_RE = re.compile(r'<script[^>]+src=["\']([^"\']+\.js)["\']', re.I)
+
+# A JS bundle can be megabytes; only a few are worth reading, and only when nothing
+# cheaper worked.
+MAX_JS_BUNDLES = 6
+MAX_CANDIDATES = 40
 
 
 class SpecCandidate(BaseModel):
@@ -21,6 +35,13 @@ class SpecCandidate(BaseModel):
     info_version: str = ""
     operations: int = 0
     title: str = ""
+    origin: str = "probe"
+    # Specs found inlined in a page have no URL of their own; carry the document so
+    # the build can materialize it to disk instead of re-fetching.
+    inline: dict | None = None
+
+    def label(self) -> str:
+        return f"{self.title or self.url} [{self.origin}]"
 
 
 def _token_of(url: str) -> str | None:
@@ -30,40 +51,139 @@ def _token_of(url: str) -> str | None:
     return f"v{m.group(1) or m.group(2)}"
 
 
-def discover_specs(seed_url: str, session: FetchSession, seed_html: str = "", xhr_json=None) -> list[SpecCandidate]:
-    origin = "{0.scheme}://{0.netloc}".format(urlparse(seed_url))
-    urls = [origin + p for p in _COMMON_PATHS]
-    urls += [urljoin(seed_url, u) for u in _HTML_SPEC_RE.findall(seed_html)]
-    seen: set[str] = set()
-    out: list[SpecCandidate] = []
-    for url in urls:
-        if url in seen:
-            continue
-        seen.add(url)
+def _candidate_from_spec(url: str, spec: dict, origin: str,
+                         inline: dict | None = None) -> SpecCandidate:
+    info = spec.get("info", {}) if isinstance(spec.get("info"), dict) else {}
+    return SpecCandidate(url=url, version_token=_token_of(url),
+                         info_version=str(info.get("version", "")),
+                         operations=_count_operations(spec),
+                         title=str(info.get("title", "")), origin=origin, inline=inline)
+
+
+class _Probe:
+    """Fetch-and-parse helper that never asks for the same URL twice."""
+
+    def __init__(self, session: FetchSession) -> None:
+        self.session = session
+        self.seen: set[str] = set()
+        self.out: list[SpecCandidate] = []
+        self._bodies: dict[str, str] = {}
+
+    def body(self, url: str, robots_exempt: bool = False) -> str | None:
+        if url in self._bodies:
+            return self._bodies[url]
         try:
-            resp = session.get(url)
+            resp = self.session.get(url, robots_exempt=robots_exempt)
         except FetchBlockedError:
-            continue
-        if resp.status != 200:
-            continue
-        spec = _parse_spec(resp.text)
+            return None
+        text = resp.text if resp.status == 200 else None
+        self._bodies[url] = text  # type: ignore[assignment]
+        return text
+
+    def try_spec(self, url: str, origin: str) -> bool:
+        if url in self.seen or len(self.out) >= MAX_CANDIDATES:
+            return False
+        self.seen.add(url)
+        # A registry entry names one public API descriptor on a vendor's API host,
+        # whose robots.txt targets web crawlers rather than spec downloads.
+        text = self.body(url, robots_exempt=origin in ("known-spec", "catalog"))
+        if not text:
+            return False
+        spec = _parse_spec(text)
         if not spec or _count_operations(spec) == 0:
+            return False
+        self.out.append(_candidate_from_spec(url, spec, origin))
+        return True
+
+
+def _is_catch_all(probe: _Probe, seed_url: str) -> bool:
+    """True when the host answers 200 for paths that cannot exist.
+
+    SPA hosts (Slack, OpenRouter, Docusaurus sites) serve their shell for every
+    unknown path, so brute-forcing spec names there is 15 requests of noise.
+    """
+    parsed = urlparse(seed_url)
+    bait = f"{parsed.scheme}://{parsed.netloc}/ragskill-nonexistent-probe-9f3a.json"
+    text = probe.body(bait)
+    return bool(text and text.lstrip()[:200].lower().startswith(("<!doctype", "<html")))
+
+
+def discover_specs(seed_url: str, session: FetchSession, seed_html: str = "",
+                   xhr_json=None, extra_urls: list[str] | None = None,
+                   deep: bool = True) -> list[SpecCandidate]:
+    """Locate every OpenAPI spec reachable from a documentation seed URL.
+
+    Sources are tried cheapest-first and all of them contribute, so a site that
+    publishes several specs (one per product) yields several candidates.
+    """
+    probe = _Probe(session)
+
+    # 1. Explicit user/caller input (--spec, llms.txt spec links) — highest trust.
+    for url in extra_urls or []:
+        probe.try_spec(urljoin(seed_url, url), "explicit")
+
+    # 2. Advertised by the page: Redoc/Scalar/Swagger-UI attributes, spec links.
+    for url in spec_urls_from_html(seed_html, seed_url):
+        probe.try_spec(url, "page")
+
+    # 3. Docs-platform config (Mintlify docs.json / mint.json) names its spec.
+    for cfg_url in config_urls(seed_url):
+        text = probe.body(cfg_url)
+        if not text:
             continue
-        info = spec.get("info", {})
-        out.append(SpecCandidate(url=url, version_token=_token_of(url),
-                                 info_version=str(info.get("version", "")),
-                                 operations=_count_operations(spec),
-                                 title=info.get("title", "")))
+        try:
+            config = json.loads(text)
+        except (json.JSONDecodeError, ValueError):
+            continue
+        if not isinstance(config, dict) or is_openapi_blob(config):
+            continue
+        from rag_skill.specfind import spec_urls_from_docs_config
+
+        for url in spec_urls_from_docs_config(config, cfg_url):
+            probe.try_spec(url, "docs-config")
+
+    # 4. Conventional paths, at the origin and under the seed's own path.
+    if not _is_catch_all(probe, seed_url):
+        for url in candidate_paths(seed_url, deep=deep):
+            probe.try_spec(url, "well-known-path")
+
+    # 5. Whole spec inlined in the page (Next.js props, JSON script blocks).
+    for i, spec in enumerate(embedded_specs_from_html(seed_html)):
+        if _count_operations(spec) == 0:
+            continue
+        probe.out.append(_candidate_from_spec(f"{seed_url}#embedded-{i}", spec,
+                                              "embedded", inline=spec))
+
+    # 6. A published catalog of specs (HubSpot lists ~150 this way).
+    catalog = known_catalog_for(seed_url)
+    if catalog:
+        text = probe.body(catalog, robots_exempt=True)
+        for url in catalog_spec_urls(text or "", catalog):
+            probe.try_spec(url, "catalog")
+
+    # 7. Recorded location for APIs that publish the spec away from the docs site.
+    if not probe.out:
+        for url in known_specs_for(seed_url):
+            probe.try_spec(url, "known-spec")
+
+    # 8. Last resort: read the page's own JS bundles for a spec path.
+    if not probe.out and seed_html:
+        for src in _SCRIPT_SRC_RE.findall(seed_html)[:MAX_JS_BUNDLES]:
+            js_url = urljoin(seed_url, src)
+            js = probe.body(js_url)
+            if not js:
+                continue
+            for url in spec_urls_from_js(js, js_url):
+                probe.try_spec(url, "js-bundle")
+            if probe.out:
+                break
+
+    # 9. Specs seen flying past as XHR while the browser rendered the page.
     for i, blob in enumerate(xhr_json or []):
-        if isinstance(blob, dict) and ("openapi" in blob or "swagger" in blob) \
-                and isinstance(blob.get("paths"), dict) and blob["paths"]:
-            # spec exposto via XHR — registrado, ingestão por XHR é melhoria futura
-            out.append(SpecCandidate(url=f"{seed_url}#xhr-{i}",
-                                     version_token=None,
-                                     info_version=str(blob.get("info", {}).get("version", "")),
-                                     operations=len(blob["paths"]),
-                                     title=str(blob.get("info", {}).get("title", "XHR spec"))))
-    return out
+        if is_openapi_blob(blob):
+            probe.out.append(_candidate_from_spec(f"{seed_url}#xhr-{i}", blob,
+                                                  "xhr", inline=blob))
+    return probe.out
 
 
 def _numeric_version(text: str) -> tuple[int, ...]:
@@ -87,13 +207,38 @@ def select_specs(seed_url: str, candidates: list[SpecCandidate],
             raise ValueError(f"no spec with version {api_version}; "
                              f"found: {sorted({c.version_token or 'legacy' for c in candidates})}")
         return chosen[:1]
+    # A vendor that ships one spec per product (Pinecone, PayPal, Twilio, HubSpot)
+    # needs all of them to describe its API; a vendor that serves one spec in several
+    # formats or versions needs only the newest. The spec's own title separates the
+    # two cases: same title => the same thing twice, distinct titles => distinct APIs.
+    groups: dict[str, list[SpecCandidate]] = {}
+    for c in candidates:
+        groups.setdefault(_group_key(c), []).append(c)
+    if len(groups) > 1:
+        return [_newest(seed_url, g) for g in groups.values()]
+    return [_newest(seed_url, candidates)]
+
+
+def _group_key(candidate: SpecCandidate) -> str:
+    """What API this spec describes: its title, or its filename when untitled."""
+    title = candidate.title.strip().lower()
+    if title:
+        # "Payments API v2" and "Payments API v3" are the same API, two versions.
+        return re.sub(r"\s*v?\d+(\.\d+)*\s*$", "", title).strip() or title
+    stem = urlparse(candidate.url).path.rsplit("/", 1)[-1]
+    return re.sub(r"[-_.]?v?\d+(\.\d+)*|\.(json|ya?ml)$", "", stem, flags=re.I) or candidate.url
+
+
+def _newest(seed_url: str, candidates: list[SpecCandidate]) -> SpecCandidate:
+    if len(candidates) == 1:
+        return candidates[0]
     seed_v = _SEED_V_RE.search(urlparse(seed_url).path)
     if seed_v:
         wanted = f"v{seed_v.group(1)}"
         hit = [c for c in candidates if c.version_token == wanted]
         if hit:
-            return hit[:1]
+            return hit[0]
     tokened = [c for c in candidates if c.version_token]
     if tokened:
-        return [max(tokened, key=lambda c: int(c.version_token[1:]))]
-    return [max(candidates, key=lambda c: _numeric_version(c.info_version))]
+        return max(tokened, key=lambda c: int(c.version_token[1:]))
+    return max(candidates, key=lambda c: (_numeric_version(c.info_version), c.operations))

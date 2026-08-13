@@ -39,12 +39,21 @@ def _endpoint_meta(raw: RawDoc) -> DocumentMeta:
 def _guide_meta(raw: RawDoc) -> DocumentMeta:
     title = raw.metadata.get("title") or raw.source_url.rstrip("/").rsplit("/", 1)[-1]
     slug = slugify(title) or "untitled"
-    return DocumentMeta(
+    meta = DocumentMeta(
         id=slug, kind=classify_kind(raw), title=title,
         source_id=raw.source_id, source_url=raw.source_url,
         section=raw.metadata.get("section") or raw.metadata.get("section_label"),
         filename=f"{slug}.md",
     )
+    # A reference page with no spec behind it still documents an operation; recover
+    # the method and path so it is indexed as an endpoint rather than as prose.
+    op = raw.metadata.get("operation")
+    if op:
+        meta.kind = "endpoint"
+        meta.method, meta.path = op["method"], op["path"]
+        fname = endpoint_filename(op["method"], op["path"])
+        meta.id, meta.filename = fname.removesuffix(".md"), fname
+    return meta
 
 
 def _guide_body(raw: RawDoc, meta: DocumentMeta) -> str:
@@ -53,9 +62,16 @@ def _guide_body(raw: RawDoc, meta: DocumentMeta) -> str:
     body = raw.content if isinstance(raw.content, str) else str(raw.content)
     if "## Source" not in body:
         body += f"\n\n## Source\n\n- [{meta.source_url}]({meta.source_url})\n"
-    fm = front_matter({"title": meta.title, "kind": meta.kind,
-                       "sourceUrl": meta.source_url, "contentHash": ""})
-    return fm + "\n" + body
+    fields = {"title": meta.title, "kind": meta.kind}
+    if meta.method:
+        fields |= {"method": meta.method, "path": meta.path}
+        server = raw.metadata.get("server")
+        if server:
+            fields["server"] = server
+    fields |= {"sourceUrl": meta.source_url, "contentHash": ""}
+    fm = front_matter(fields)
+    heading = f"# {meta.method} {meta.path}\n\n" if meta.method else ""
+    return fm + "\n" + heading + body
 
 
 def _set_content_hash_unquoted(text: str, content_hash: str) -> str:
@@ -92,7 +108,9 @@ def normalize(raw_docs: list[RawDoc], sources: list[Source], name: str, ws: Work
 
     for i, meta in enumerate(metas):
         raw = bodies[i]
-        if meta.kind == "endpoint":
+        # An endpoint recovered from prose has no operation object to render from —
+        # its body is the page itself, with the method and path in the front matter.
+        if raw.raw_type == "openapi-operation":
             text = render_endpoint(meta, raw.content)
         else:
             text = _guide_body(raw, meta)

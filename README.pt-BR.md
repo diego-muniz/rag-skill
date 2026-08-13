@@ -41,6 +41,16 @@ De qualquer forma você fica com dois pontos de entrada equivalentes — o coman
 
 Vale notar que o pip resolve as dependências direto do PyPI e ignora o `uv.lock`, então você pode receber versões mais novas que as travadas.
 
+### Comando global
+
+Como o `exec` grava em `./skills` do diretório atual, na prática você vai querer chamar o `rag-skill` de dentro de outros projetos. Instale como ferramenta, com [pipx](https://pipx.pypa.io):
+
+```bash
+pipx install --editable .
+```
+
+Ou, com uv, `uv tool install --editable .`. Depois disso é só `rag-skill <url>` de qualquer pasta — sem venv e sem prefixo. O `--editable` faz um `git pull` já refletir no comando instalado.
+
 Extras opcionais (com uv):
 
 ```bash
@@ -83,9 +93,9 @@ uv run rag-skill detect https://docs.example.com/api
 | Comando | O que faz |
 |---|---|
 | `rag-skill <fonte>` | Atalho para `exec` — deriva o nome, constrói com defaults e instala |
-| `exec <fonte>...` | Build + instalação em um passo. `--name`, `--no-llm`, `--no-install` |
-| `build <fonte>...` | Build completo. Exige `--name`; `--out`, `--adapter`, `--api-version`, `--require-llm`, `--refresh`, `--browser`, `--pdf-engine`, `--include`, `--ignore-robots`, `--yes` |
-| `detect <url>` | Sonda o site e imprime o plano de extração (plataforma, specs, nº de páginas) |
+| `exec <fonte>...` | Build + instalação em um passo. `--name`, `--spec`, `--max-pages`, `--no-llm`, `--no-install` |
+| `build <fonte>...` | Build completo. Exige `--name`; `--out`, `--adapter`, `--spec`, `--api-version`, `--max-pages`, `--require-llm`, `--refresh`, `--browser`, `--pdf-engine`, `--include`, `--ignore-robots`, `--yes` |
+| `detect <url>` | Sonda o site e imprime o plano de extração — plataforma, cada spec encontrada e por qual caminho, nº de páginas. `--spec`, `--api-version` |
 | `validate <dir>` | Verifica uma skill emitida contra as regras estruturais |
 | `install <dir>` | Copia ou linka a skill. `--target repo\|repo-claude\|copilot\|claude\|all` |
 | `update <dir>` | Reconstrói incrementalmente a partir do lockfile. `--force`, `--reorganize` |
@@ -97,7 +107,7 @@ Códigos de saída: `0` sucesso, `1` falha estrutural (nada extraível), `3` fal
 
 | Fonte | Detecção |
 |---|---|
-| OpenAPI / Swagger | Arquivo ou URL direta, ou descoberta a partir do site de docs |
+| OpenAPI / Swagger | Arquivo ou URL direta, ou encontrada num site de docs — veja abaixo |
 | Mintlify, ReadMe.io, Docusaurus, GitBook | Fingerprint da plataforma → variantes markdown, specs embutidas |
 | `llms.txt` | Preferido quando publicado — markdown limpo, sem scraping |
 | Sites genéricos | Sitemap + crawl, conteúdo extraído com trafilatura |
@@ -106,7 +116,31 @@ Códigos de saída: `0` sucesso, `1` falha estrutural (nada extraível), `3` fal
 | Repositórios Git / pastas locais | Globs via `--include` |
 | FIS Code Connect | Adapter dedicado às páginas de API group daquele portal |
 
-Quando várias versões da API são encontradas, a mais nova é escolhida; selecione explicitamente com `--api-version v2 | legacy | all`.
+### Como a API é encontrada
+
+A maioria dos fornecedores renderiza a referência a partir de um documento OpenAPI, mas não
+o serve em `/openapi.json`. O `rag-skill` procura onde eles de fato o colocam, do mais
+barato ao mais caro:
+
+1. `--spec <url>`, e qualquer spec linkada no `llms.txt` do site
+2. O que a página anuncia — `spec-url` do Redoc/RapiDoc, `data-url` do Scalar, `url:` do Swagger UI, links de download
+3. A config da plataforma de docs (`docs.json` / `mint.json` do Mintlify), inclusive specs por seção
+4. Caminhos convencionais, na origem *e* sob o caminho da própria URL informada (`/docs/openapi.json`)
+5. Uma spec embutida na página (`__NEXT_DATA__`, blocos JSON em `<script>`)
+6. Um *catálogo* de specs publicado, quando o fornecedor lista várias APIs num endpoint só
+7. Uma localização registrada, para APIs que publicam a spec fora do site de docs
+   (veja [`rag_skill/known_specs.py`](rag_skill/known_specs.py) — cada entrada foi baixada
+   e parseada antes de ser adicionada)
+8. Os bundles JS da própria página, lidos em busca de um caminho de spec
+
+Quando aparecem várias specs, as que descrevem APIs *diferentes* são todas mantidas (o caso
+do fornecedor com uma spec por produto), enquanto várias versões ou formatos da *mesma* API
+colapsam para a mais nova. Force a escolha com `--api-version v2 | legacy | all`.
+
+**Nenhuma spec?** As páginas de referência ainda declaram a operação, então o `rag-skill`
+recupera método e caminho da própria página — um título `POST /v2/payments`, uma célula de
+tabela, ou o exemplo cURL — e emite essas páginas como endpoints com front matter
+`method`/`path`, em vez de prosa indistinta. Isso é parsing puro: nenhum modelo envolvido.
 
 ## Estrutura gerada
 

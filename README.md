@@ -41,6 +41,16 @@ Either way you then have two equivalent entry points — the `rag-skill` command
 
 Note that pip resolves dependencies fresh from PyPI and ignores `uv.lock`, so you may get newer versions than the locked set.
 
+### As a global command
+
+Since `exec` writes to `./skills` in the current directory, you will usually want to call `rag-skill` from inside other projects. Install it as a tool with [pipx](https://pipx.pypa.io):
+
+```bash
+pipx install --editable .
+```
+
+Or, with uv, `uv tool install --editable .`. From then on it is just `rag-skill <url>` from any folder — no venv, no prefix. `--editable` means a `git pull` is picked up by the installed command without reinstalling.
+
 Optional extras (with uv):
 
 ```bash
@@ -83,9 +93,9 @@ uv run rag-skill detect https://docs.example.com/api
 | Command | What it does |
 |---|---|
 | `rag-skill <source>` | Alias for `exec` — derive name, build with defaults, install |
-| `exec <source>...` | One-shot build + install. `--name`, `--no-llm`, `--no-install` |
-| `build <source>...` | Full build. Requires `--name`; `--out`, `--adapter`, `--api-version`, `--require-llm`, `--refresh`, `--browser`, `--pdf-engine`, `--include`, `--ignore-robots`, `--yes` |
-| `detect <url>` | Probe a site and print the extraction plan (platform, specs, page count) |
+| `exec <source>...` | One-shot build + install. `--name`, `--spec`, `--max-pages`, `--no-llm`, `--no-install` |
+| `build <source>...` | Full build. Requires `--name`; `--out`, `--adapter`, `--spec`, `--api-version`, `--max-pages`, `--require-llm`, `--refresh`, `--browser`, `--pdf-engine`, `--include`, `--ignore-robots`, `--yes` |
+| `detect <url>` | Probe a site and print the extraction plan — platform, every spec found and how, page count. `--spec`, `--api-version` |
 | `validate <skill-dir>` | Check an emitted skill against the structural rules |
 | `install <skill-dir>` | Copy or symlink a skill. `--target repo\|repo-claude\|copilot\|claude\|all` |
 | `update <skill-dir>` | Incrementally rebuild from the lockfile. `--force`, `--reorganize` |
@@ -97,7 +107,7 @@ Exit codes: `0` success, `1` structural failure (nothing extractable), `3` valid
 
 | Source | Detection |
 |---|---|
-| OpenAPI / Swagger | Direct file or URL, or discovered from a docs site |
+| OpenAPI / Swagger | Direct file or URL, or found on a docs site — see below |
 | Mintlify, ReadMe.io, Docusaurus, GitBook | Platform fingerprint → markdown variants, embedded specs |
 | `llms.txt` | Preferred when published — clean markdown, no scraping |
 | Generic sites | Sitemap + crawl, content extracted with trafilatura |
@@ -106,7 +116,30 @@ Exit codes: `0` success, `1` structural failure (nothing extractable), `3` valid
 | Git repos / local folders | `--include` globs |
 | FIS Code Connect | Dedicated adapter for that portal's API group pages |
 
-When several API versions are found, the newest is chosen; select explicitly with `--api-version v2 | legacy | all`.
+### Finding the API
+
+Most vendors render their reference from an OpenAPI document but do not serve it at
+`/openapi.json`. `rag-skill` looks in the places they actually put it, cheapest first:
+
+1. `--spec <url>`, and any spec linked from the site's `llms.txt`
+2. What the page advertises — Redoc/RapiDoc `spec-url`, Scalar `data-url`, Swagger UI `url:`, download links
+3. The docs-platform config (Mintlify `docs.json` / `mint.json`), including per-section specs
+4. Conventional paths, at the origin *and* under the seed's own path (`/docs/openapi.json`)
+5. A spec inlined in the page (`__NEXT_DATA__`, JSON script blocks)
+6. A published spec *catalog*, when the vendor lists many APIs at one endpoint
+7. A recorded location, for APIs that publish the spec away from the docs site
+   (see [`rag_skill/known_specs.py`](rag_skill/known_specs.py) — every entry was fetched
+   and parsed before being added)
+8. The page's own JS bundles, read for a spec path
+
+When several specs turn up, ones describing *different* APIs are all kept (a vendor with
+one spec per product), while several versions or formats of the *same* API collapse to the
+newest. Force a choice with `--api-version v2 | legacy | all`.
+
+**No spec at all?** The reference pages still state the operation, so `rag-skill` recovers
+the method and path from the page itself — a `POST /v2/payments` heading, a table cell, or
+the cURL sample — and emits those pages as endpoints with `method`/`path` front matter
+instead of as undifferentiated prose. This is plain parsing: no model is involved.
 
 ## Output layout
 

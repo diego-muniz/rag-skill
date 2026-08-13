@@ -76,6 +76,47 @@ def _strip_refs(obj: Any, _active: set[int] | None = None) -> Any:
     return obj
 
 
+def _resolve_refs(spec: dict, location: str, ws: Workspace) -> dict:
+    """Inline every `$ref` the spec can resolve, and survive the ones it cannot.
+
+    Real specs contain refs that jsonref refuses: a sibling file the vendor did not
+    publish, or a `#/$defs/...` pointer that is not valid from the document root.
+    Losing the whole API over one dangling pointer is the wrong trade — resolve what
+    is resolvable and keep the rest as literal `$ref` strings.
+    """
+    base_uri = location if location.startswith(("http://", "https://")) else ""
+    try:
+        return _strip_refs(jsonref.replace_refs(spec, lazy_load=False, base_uri=base_uri))
+    except Exception as exc:
+        ws.report.notes.append(
+            f"{location}: some $refs could not be resolved ({type(exc).__name__}); "
+            "affected schemas are kept as $ref pointers")
+        return _strip_refs(_resolve_local_refs(spec))
+
+
+def _resolve_local_refs(spec: dict, _depth: int = 0) -> dict:
+    """Best-effort inlining of same-document refs only, leaving the rest untouched."""
+    def walk(node, depth: int):
+        if depth > 12:
+            return node
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/"):
+                target = spec
+                for part in ref[2:].split("/"):
+                    part = part.replace("~1", "/").replace("~0", "~")
+                    if not isinstance(target, dict) or part not in target:
+                        return node  # dangling: keep the pointer as documentation
+                    target = target[part]
+                return walk(target, depth + 1)
+            return {k: walk(v, depth) for k, v in node.items()}
+        if isinstance(node, list):
+            return [walk(v, depth) for v in node]
+        return node
+
+    return walk(spec, _depth)
+
+
 class OpenAPIAdapter:
     name = "openapi"
     robots_policy = "honor"
@@ -83,9 +124,9 @@ class OpenAPIAdapter:
     def __init__(self, session: FetchSession | None = None) -> None:
         self.session = session
 
-    def _load(self, location: str) -> str:
+    def _load(self, location: str, robots_exempt: bool = False) -> str:
         if self.session is not None and location.startswith(("http://", "https://")):
-            resp = self.session.get(location)
+            resp = self.session.get(location, robots_exempt=robots_exempt)
             if resp.status != 200:
                 raise OSError(f"HTTP {resp.status} fetching {location}")
             return resp.text
@@ -111,12 +152,12 @@ class OpenAPIAdapter:
         )
 
     def ingest(self, source: Source, ws: Workspace) -> list[RawDoc]:
-        text = self._load(source.location)
+        text = self._load(source.location, bool(source.options.get("robots_exempt")))
         (ws.raw_dir / f"{source.id}-openapi.json").write_text(text, encoding="utf-8")
         spec = _parse_spec(text)
         if spec is None:
             raise ValueError(f"not a parseable OpenAPI spec: {source.location}")
-        resolved: dict = _strip_refs(jsonref.replace_refs(spec, lazy_load=False))
+        resolved = _resolve_refs(spec, source.location, ws)
 
         servers = resolved.get("servers", [])
         schemes = resolved.get("components", {}).get("securitySchemes", {})

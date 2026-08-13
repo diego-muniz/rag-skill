@@ -5,6 +5,7 @@ from urllib.parse import urljoin, urlparse
 
 from rag_skill.adapters.base import ProbeResult, RawDoc, Source, Workspace
 from rag_skill.adapters.platform import fetch_page_markdown
+from rag_skill.apiref import page_metadata
 from rag_skill.convert import html_to_text
 from rag_skill.net import FetchBlockedError, FetchSession
 from rag_skill.webindex import endpoint_slug_from_path, parse_sitemap
@@ -96,10 +97,13 @@ class CrawlAdapter:
         platform = source.options.get("platform")
         origin = _origin(source.location)
 
+        max_pages = int(source.options.get("max_pages") or 0)
         paths = self._sitemap_paths(source)
         if paths:
             urls = list(dict.fromkeys(
                 origin + p for p in paths if p.startswith(prefix) or prefix == "/"))
+            if max_pages:
+                urls = urls[:max_pages]
             # Prefetch URLs (+ md variants for platforms that serve them)
             from rag_skill.adapters.platform import MD_VARIANT_PLATFORMS
 
@@ -111,7 +115,7 @@ class CrawlAdapter:
             # BFS link discovery is inherently sequential; no prefetch here.
             urls = self._bfs_urls(source.location, prefix,
                                   max_depth=int(source.options.get("max_depth", 4)),
-                                  max_pages=int(source.options.get("max_pages", 200)))
+                                  max_pages=max_pages or 200)
 
         from rag_skill.readme_ref import readme_page_rawdocs
 
@@ -137,5 +141,6 @@ class CrawlAdapter:
                 docs.extend(structured)
                 continue
             docs.append(RawDoc(raw_type="html-page", source_id=source.id, source_url=url,
-                               content=md, metadata={"title": title}))
+                               content=md,
+                               metadata={"title": title, **page_metadata(md, url, title)}))
         return docs

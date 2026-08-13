@@ -23,6 +23,18 @@ def _markitdown_fallback(html: str) -> str:
             return ""
 
 
+def converters_available() -> list[str]:
+    """Which HTML→markdown backends can actually be imported right now."""
+    available = []
+    for name in ("trafilatura", "markitdown", "markdownify"):
+        try:
+            __import__(name)
+            available.append(name)
+        except Exception:
+            pass
+    return available
+
+
 def html_to_markdown(html: str, url: str = "") -> str:
     md = ""
     try:

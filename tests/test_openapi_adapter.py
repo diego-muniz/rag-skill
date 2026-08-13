@@ -99,3 +99,60 @@ def test_ingest_recursive_schema_does_not_crash(tmp_path):
     assert len(docs) == 2  # facts + 1 op
     for d in docs:
         d.model_dump_json()  # must serialize without circular-reference errors
+
+
+def test_dangling_ref_does_not_lose_the_spec(tmp_path):
+    """A spec with an unresolvable $ref still yields its operations."""
+    import json
+
+    from rag_skill.adapters.base import Source, Workspace
+    from rag_skill.adapters.openapi import OpenAPIAdapter
+
+    spec = {
+        "openapi": "3.0.0",
+        "info": {"title": "X", "version": "1"},
+        "paths": {"/things": {"get": {
+            "operationId": "listThings",
+            "responses": {"200": {"content": {"application/json": {
+                "schema": {"$ref": "../not-published.yaml#/Thing"}}}}},
+        }}},
+    }
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec))
+    ws = Workspace(root=tmp_path / "ws")
+
+    docs = OpenAPIAdapter().ingest(Source(id="s1", location=str(path), adapter="openapi"), ws)
+
+    ops = [d for d in docs if d.raw_type == "openapi-operation"]
+    assert len(ops) == 1
+    assert ops[0].content["operation"]["operationId"] == "listThings"
+    assert any("could not be resolved" in n for n in ws.report.notes)
+
+
+def test_local_refs_still_inline_when_another_ref_is_dangling(tmp_path):
+    import json
+
+    from rag_skill.adapters.base import Source, Workspace
+    from rag_skill.adapters.openapi import OpenAPIAdapter
+
+    spec = {
+        "openapi": "3.0.0",
+        "info": {"title": "X", "version": "1"},
+        "components": {"schemas": {"Thing": {"type": "object", "title": "Thing"}}},
+        "paths": {"/things": {"post": {
+            "operationId": "createThing",
+            "requestBody": {"content": {"application/json": {
+                "schema": {"$ref": "#/components/schemas/Thing"}}}},
+            "responses": {"200": {"content": {"application/json": {
+                "schema": {"$ref": "https://absent.example/x.yaml#/Y"}}}}},
+        }}},
+    }
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec))
+    ws = Workspace(root=tmp_path / "ws")
+
+    docs = OpenAPIAdapter().ingest(Source(id="s1", location=str(path), adapter="openapi"), ws)
+
+    op = [d for d in docs if d.raw_type == "openapi-operation"][0].content["operation"]
+    body = op["requestBody"]["content"]["application/json"]["schema"]
+    assert body["title"] == "Thing"  # the resolvable ref was inlined

@@ -28,8 +28,13 @@ def main() -> None:
 
 _KNOWN_COMMANDS = {"build", "detect", "validate", "setup", "install", "update", "exec"}
 
-_COMMON_SUBDOMAINS = {"www", "docs", "doc", "developer", "developers", "dev", "api",
-                      "apidocs", "portal", "help", "wiki", "support"}
+_COMMON_SUBDOMAINS = {"www", "docs", "doc", "documentation", "developer", "developers",
+                      "dev", "api", "apis", "apidocs", "api-docs", "api-reference",
+                      "reference", "platform", "portal", "help", "wiki", "support",
+                      "learn", "guides", "cloud", "console", "app"}
+# Labels that are part of the public suffix rather than the name: efipay.com.br.
+_SUFFIX_LABELS = {"com", "co", "org", "net", "gov", "edu", "ac", "gob", "io", "ai",
+                  "dev", "me", "app", "br", "uk", "us", "eu", "sh", "ly", "so", "xyz"}
 
 
 def derive_name(source: str) -> str:
@@ -37,14 +42,47 @@ def derive_name(source: str) -> str:
     from rag_skill.textutil import slugify
 
     if source.startswith(("http://", "https://")):
-        host = urlparse(source).netloc.split(":")[0]
-        labels = [part for part in host.split(".")
-                  if part and part.lower() not in _COMMON_SUBDOMAINS]
-        base = labels[0] if labels else "docs"
+        base = _brand_label(urlparse(source).netloc.split(":")[0])
     else:
         base = Path(source).stem or "docs"
     base = slugify(base) or "docs"
     return base if base.startswith("more-us-") else f"more-us-{base}"
+
+
+def _brand_label(host: str) -> str:
+    """The vendor's name inside a docs hostname.
+
+    The brand is the first label that is neither a generic docs subdomain nor part of
+    the public suffix. That reads left to right, which is what docs hostnames do:
+    hyperliquid.gitbook.io is hyperliquid and codeconnect.fisglobal.com is
+    codeconnect, while api-docs.deepseek.com is deepseek and platform.openai.com is
+    openai — the generic prefixes are skipped rather than mistaken for the name.
+    """
+    labels = [part.lower() for part in host.split(".") if part]
+    meaningful = [label for label in labels
+                  if label not in _COMMON_SUBDOMAINS and label not in _SUFFIX_LABELS]
+    if meaningful:
+        return meaningful[0]
+    return next((label for label in labels if label not in _SUFFIX_LABELS), "docs")
+
+
+_REPO_HOSTS = {"github.com", "www.github.com", "gitlab.com", "www.gitlab.com",
+               "bitbucket.org", "codeberg.org"}
+
+
+def _is_repo_url(loc: str) -> bool:
+    """A clonable repository URL — not merely a URL that mentions a forge.
+
+    `docs.github.com/en/rest` is GitHub's documentation *site*; cloning it is not a
+    thing. A repo URL lives on the forge's own host and names an owner and a repo.
+    """
+    if loc.endswith(".git"):
+        return True
+    parsed = urlparse(loc)
+    if parsed.netloc.lower() not in _REPO_HOSTS:
+        return False
+    segments = [s for s in parsed.path.split("/") if s]
+    return len(segments) >= 2
 
 
 def _shim_argv(argv: list[str]) -> list[str]:
@@ -85,11 +123,15 @@ def build(
     name: str = typer.Option(..., "--name", help="Skill name (kebab-case, <=64 chars)"),
     out: Path = typer.Option(Path("."), "--out", help="Output directory"),
     adapter: str = typer.Option(None, "--adapter", help="Force adapter: openapi|llmstxt|crawl"),
+    spec: list[str] = typer.Option(None, "--spec",
+                                   help="OpenAPI spec URL(s) to use for this site (repeatable)"),
     api_version: str = typer.Option(None, "--api-version", help="vN | legacy | all"),
     no_llm: bool = typer.Option(False, "--no-llm", help="Skip LLM organization (fallback only)"),
     require_llm: bool = typer.Option(False, "--require-llm",
                                      help="Fail (exit 4) if the LLM provider is unavailable"),
     model: str = typer.Option(None, "--model", help="LLM model override"),
+    max_pages: int = typer.Option(0, "--max-pages",
+                                  help="Cap the number of documentation pages fetched (0 = no cap)"),
     refresh: bool = typer.Option(False, "--refresh", help="Bypass HTTP cache"),
     ignore_robots: bool = typer.Option(False, "--ignore-robots", help="Skip robots.txt checks"),
     browser: str = typer.Option("auto", "--browser", help="SPA rendering: auto|on|off"),
@@ -135,6 +177,16 @@ def build(
                     err=True, fg="red")
         raise typer.Exit(EXIT_USAGE)
 
+    from rag_skill.convert import converters_available
+
+    if not converters_available():
+        # Without a converter every HTML page silently extracts to nothing, and the
+        # build fails later with an unrelated-looking "no documents ingested".
+        typer.secho("error: no HTML→markdown converter available (trafilatura, markitdown "
+                    "and markdownify all failed to import). Reinstall the dependencies: "
+                    "uv sync  (or: pip install -e .)", err=True, fg="red")
+        raise typer.Exit(EXIT_USAGE)
+
     ws = Workspace(root=Path(f".ragskill-{name}"))
     session = FetchSession(cache_dir=ws.cache_dir, refresh=refresh,
                            respect_robots=not ignore_robots)
@@ -162,7 +214,7 @@ def build(
                     spec_sources.append(Source(id=_next_id(), location=loc, adapter=kind,
                                                options={"include": list(include)} if include else {}))
                     continue
-                if loc.startswith("git+") or re.search(r"github\.com|gitlab\.com|\.git$", loc):
+                if loc.startswith("git+") or _is_repo_url(loc):
                     spec_sources.append(Source(
                         id=_next_id(), location=loc.removeprefix("git+"), adapter="gitrepo",
                         options={"include": list(include)} if include else {}))
@@ -178,7 +230,8 @@ def build(
 
                 is_url = loc.startswith(("http://", "https://"))
                 if adapter in ("llmstxt", "crawl") and is_url:
-                    content_sources.append(Source(id=_next_id(), location=loc, adapter=adapter))
+                    content_sources.append(Source(id=_next_id(), location=loc, adapter=adapter,
+                                                  options={"max_pages": max_pages}))
                     continue
                 direct = openapi.probe(Source(id="probe", location=loc, adapter="openapi"))
                 if direct.score == 1.0:
@@ -189,7 +242,8 @@ def build(
                                 f"PDF, directory or git repo", err=True, fg="red")
                     raise typer.Exit(EXIT_STRUCTURAL)
 
-                plan = run_detect(loc, session, api_version, renderer=renderer)
+                plan = run_detect(loc, session, api_version, renderer=renderer,
+                                  extra_specs=list(spec or []))
                 typer.echo(f"[detect] platform={plan.platform or '-'} "
                            f"specs={len(plan.specs)} content={plan.content_adapter or '-'} "
                            f"({plan.content_pages} pages)")
@@ -202,11 +256,23 @@ def build(
                 if not yes and not typer.confirm("Proceed with this plan?", default=True):
                     raise typer.Exit(EXIT_USAGE)
                 for cand in plan.chosen_specs:
-                    spec_sources.append(Source(id=_next_id(), location=cand.url, adapter="openapi"))
+                    location = cand.url
+                    if cand.inline is not None:
+                        # The spec was inlined in the page; write it out so the normal
+                        # OpenAPI adapter can ingest it like any other file.
+                        import json as _json
+
+                        stem = _re.sub(r"[^a-z0-9]+", "-", cand.url.lower())[-60:]
+                        inline_path = ws.raw_dir / f"embedded{stem}.json"
+                        inline_path.write_text(_json.dumps(cand.inline), encoding="utf-8")
+                        location = str(inline_path)
+                    spec_sources.append(Source(
+                        id=_next_id(), location=location, adapter="openapi",
+                        options={"robots_exempt": cand.origin in ("known-spec", "catalog")}))
                 if plan.content_adapter:
                     content_sources.append(Source(
                         id=_next_id(), location=loc, adapter=plan.content_adapter,
-                        options={"platform": plan.platform}))
+                        options={"platform": plan.platform, "max_pages": max_pages}))
                     detected_pages += plan.content_pages
 
             spec_adapters = {
@@ -237,6 +303,9 @@ def build(
                 src.options.setdefault("skip_slugs", skip_slugs)
                 raw_docs.extend(content_adapters[src.adapter].ingest(src, ws))
         finally:
+            for url in session.robots_exempt_used:
+                if url not in ws.report.robots_exempt:
+                    ws.report.robots_exempt.append(url)
             session.close()
 
         if not raw_docs:
@@ -328,6 +397,7 @@ def validate(skill_dir: Path = typer.Argument(..., help="Skill directory")) -> N
 @app.command()
 def detect(
     url: str = typer.Argument(..., help="Documentation site URL"),
+    spec: list[str] = typer.Option(None, "--spec", help="OpenAPI spec URL(s) to consider"),
     api_version: str = typer.Option(None, "--api-version", help="vN | legacy | all"),
     refresh: bool = typer.Option(False, "--refresh", help="Bypass HTTP cache"),
     ignore_robots: bool = typer.Option(False, "--ignore-robots", help="Skip robots.txt checks"),
@@ -346,12 +416,13 @@ def detect(
 
     with FetchSession(cache_dir=_Path(".ragskill-detect-cache"), refresh=refresh,
                       respect_robots=not ignore_robots) as session:
-        plan = run_detect(url, session, api_version, renderer=renderer)
+        plan = run_detect(url, session, api_version, renderer=renderer,
+                          extra_specs=list(spec or []))
     typer.echo(f"seed:     {plan.seed}")
     typer.echo(f"platform: {plan.platform or '-'} (score {plan.platform_score})")
     for c in plan.specs:
         marker = "*" if c in plan.chosen_specs else " "
-        typer.echo(f"  spec {marker} {c.version_token or 'legacy':7} {c.operations:4} ops  {c.url}")
+        typer.echo(f"  spec {marker} {c.operations:5} ops  via {c.origin:16} {c.url}")
     typer.echo(f"content:  {plan.content_adapter or '-'} ({plan.content_pages} pages)")
     for note in plan.notes:
         typer.secho(f"note: {note}", fg="yellow")
@@ -424,6 +495,8 @@ def install(
 def exec_cmd(
     sources: list[str] = typer.Argument(..., help="Documentation URL(s), file(s) or folder"),
     name: str = typer.Option(None, "--name", help="Override the auto-derived skill name"),
+    spec: list[str] = typer.Option(None, "--spec", help="OpenAPI spec URL(s) for this site"),
+    max_pages: int = typer.Option(0, "--max-pages", help="Cap documentation pages fetched"),
     no_llm: bool = typer.Option(False, "--no-llm", help="Skip LLM organization"),
     no_install: bool = typer.Option(False, "--no-install", help="Build only, don't install"),
 ) -> None:
@@ -448,6 +521,7 @@ def exec_cmd(
 
     typer.secho(f"→ {skill_name}: building into {skill_dir}", fg="cyan", bold=True)
     build(sources=abs_sources, name=skill_name, out=out_root, adapter=None,
+          spec=list(spec or []), max_pages=max_pages,
           api_version=None, no_llm=no_llm, require_llm=False, model=None,
           refresh=False, ignore_robots=False, browser="auto", pdf_engine="auto",
           include=None, fis_base="https://codeconnect.fisglobal.com", yes=True)

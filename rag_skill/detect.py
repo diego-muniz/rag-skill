@@ -22,7 +22,7 @@ class DetectPlan(BaseModel):
 
 
 def detect(seed_url: str, session: FetchSession, api_version: str | None = None,
-           renderer=None) -> DetectPlan:
+           renderer=None, extra_specs: list[str] | None = None) -> DetectPlan:
     plan = DetectPlan(seed=seed_url)
     seed_html, seed_headers = "", {}
     seed_status: int | None = None
@@ -56,31 +56,41 @@ def detect(seed_url: str, session: FetchSession, api_version: str | None = None,
 
     plan.platform, plan.platform_score = fingerprint(seed_headers, seed_html)
 
-    plan.specs = discover_specs(seed_url, session, seed_html, xhr_json=xhr_json)
-    ingestable = [c for c in plan.specs if "#xhr-" not in c.url]
-    xhr_specs = [c for c in plan.specs if "#xhr-" in c.url]
-    if xhr_specs:
-        plan.notes.append(f"{len(xhr_specs)} spec(s) exposed via XHR are not yet ingestable "
-                          "(direct spec URL or --adapter needed)")
-    try:
-        plan.chosen_specs = select_specs(seed_url, ingestable, api_version)
-    except ValueError as exc:
-        plan.notes.append(str(exc))
-    if plan.specs:
-        alts = ", ".join(f"{c.version_token or 'legacy'}({c.operations} ops)" for c in plan.specs)
-        plan.notes.append(f"specs found: {alts}")
-
+    # Content index first: an llms.txt often links the spec, which makes spec
+    # discovery a single confirmed fetch instead of a guess.
     probe_src = Source(id="probe", location=seed_url, adapter="probe")
     llms = LlmsTxtAdapter(session).probe(probe_src)
+    llms_specs: list[str] = []
     if llms.score >= 0.5:
         plan.content_adapter = "llmstxt"
         plan.content_pages = llms.metadata.get("entries", 0)
+        llms_specs = list(llms.metadata.get("specs", []))
     else:
         crawl = CrawlAdapter(session).probe(probe_src)
         if crawl.score > 0:
             plan.content_adapter = "crawl"
             plan.content_pages = crawl.metadata.get("pages", 0)
 
+    plan.specs = discover_specs(seed_url, session, seed_html, xhr_json=xhr_json,
+                                extra_urls=list(extra_specs or []) + llms_specs)
+    try:
+        plan.chosen_specs = select_specs(seed_url, plan.specs, api_version)
+    except ValueError as exc:
+        plan.notes.append(str(exc))
+    if plan.specs:
+        by_origin: dict[str, int] = {}
+        for c in plan.specs:
+            by_origin[c.origin] = by_origin.get(c.origin, 0) + 1
+        plan.notes.append(
+            f"{len(plan.specs)} spec(s) found via "
+            + ", ".join(f"{k} x{v}" for k, v in sorted(by_origin.items()))
+        )
+
+    if not plan.chosen_specs:
+        plan.notes.append(
+            "no OpenAPI spec found — endpoints will be extracted from the reference "
+            "pages themselves. If the API publishes a spec, pass it with "
+            "--spec <url> for full request/response schemas.")
     if not plan.chosen_specs and plan.content_adapter is None:
         plan.notes.append(
             "nothing detected: the site may be a JS-rendered SPA. Retry with --browser on "
