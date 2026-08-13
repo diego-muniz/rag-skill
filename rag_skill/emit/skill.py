@@ -114,6 +114,7 @@ def emit_skill(ds: DocSet, mm: ModuleMap, meta: SkillMeta, ws: Workspace, out_di
                organize_info: dict | None = None) -> Path:
     skill_dir = out_dir if out_dir.name == ds.name else out_dir / ds.name
     skill_dir.mkdir(parents=True, exist_ok=True)
+    previous = _previous_files(skill_dir)
     files: dict[str, str] = {}
 
     def write(rel: str, text: str) -> None:
@@ -159,4 +160,44 @@ def emit_skill(ds: DocSet, mm: ModuleMap, meta: SkillMeta, ws: Workspace, out_di
     }
     lock_text = json.dumps(lock, indent=2, ensure_ascii=False)
     (skill_dir / "ragskill.lock.json").write_text(lock_text, encoding="utf-8")
+    _prune_stale(skill_dir, previous, files, ws)
     return skill_dir
+
+
+def _previous_files(skill_dir: Path) -> dict[str, str]:
+    """The rel→hash map the last build of this directory recorded, if any."""
+    lock = skill_dir / "ragskill.lock.json"
+    if not lock.exists():
+        return {}
+    try:
+        return json.loads(lock.read_text(encoding="utf-8")).get("files", {}) or {}
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def _prune_stale(skill_dir: Path, previous: dict[str, str], written: dict[str, str],
+                 ws: Workspace) -> None:
+    """Remove documents a previous build produced that this one no longer produces.
+
+    Rebuilding into an existing directory used to leave orphans behind, so a skill
+    accumulated endpoints the documentation had dropped — exactly the sort of thing
+    an agent would then cite. Only files this tool generated *and* nobody has edited
+    since are removed; anything hand-edited is kept and reported.
+    """
+    for rel in sorted(set(previous) - set(written)):
+        path = skill_dir / rel
+        if not path.is_file():
+            continue
+        try:
+            current = sha256_text(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        if current != previous[rel]:
+            ws.report.notes.append(f"kept hand-edited file no longer generated: {rel}")
+            continue
+        path.unlink()
+        ws.report.removed.append(rel)
+    for directory in sorted((p for p in skill_dir.rglob("*") if p.is_dir()),
+                            key=lambda p: -len(p.parts)):
+        if not any(directory.iterdir()):
+            directory.rmdir()

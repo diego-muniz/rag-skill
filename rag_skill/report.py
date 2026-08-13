@@ -10,6 +10,7 @@ class BuildReport(BaseModel):
     fetch_failures: list[dict[str, Any]] = Field(default_factory=list)
     dedup_skipped: list[str] = Field(default_factory=list)
     robots_exempt: list[str] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     organize: dict[str, Any] = Field(default_factory=lambda: {"provider": "fallback"})
     counts: dict[str, int] = Field(default_factory=dict)

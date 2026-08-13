@@ -69,3 +69,55 @@ def test_doc_link_no_double_guides_path():
                      source_url="https://x", filename="g.md")
     assert _doc_link(d, "guides", True) == "guides/g.md"
     assert _doc_link(d, "docs", True) == "docs/guides/g.md"
+
+
+def _tiny_docset(tmp_path, doc_ids):
+    """A DocSet with one guide per id, with its body already in the workspace."""
+    from rag_skill.adapters.base import Workspace
+    from rag_skill.docset import DocSet, DocumentMeta
+    from rag_skill.organize.fallback import Module, ModuleMap, SkillMeta
+
+    ws = Workspace(root=tmp_path / "ws")
+    docs = []
+    for doc_id in doc_ids:
+        docs.append(DocumentMeta(id=doc_id, kind="guide", title=doc_id, source_id="s1",
+                                 source_url=f"https://x.dev/{doc_id}",
+                                 filename=f"{doc_id}.md"))
+        (ws.documents_dir / f"{doc_id}.md").write_text(
+            f"---\ntitle: {doc_id}\nkind: guide\n---\n\nbody\n", encoding="utf-8")
+    ds = DocSet(name="x", created_at="now", sources=[],
+                facts={"counts": {"endpoint": 0, "guide": len(docs), "concept": 0}},
+                documents=docs)
+    mm = ModuleMap(modules=[Module(slug="misc", title="Misc")],
+                   assignments={d.id: "misc" for d in docs})
+    meta = SkillMeta(description="d", overview_md="o", auth_md="a", rules=[], anti_patterns=[])
+    return ds, mm, meta, ws
+
+
+def test_rebuild_removes_documents_that_are_gone(tmp_path):
+    from rag_skill.emit.skill import emit_skill
+
+    ds, mm, meta, ws = _tiny_docset(tmp_path, ["alpha", "beta"])
+    skill_dir = emit_skill(ds, mm, meta, ws, tmp_path / "out")
+    assert (skill_dir / "misc" / "guides" / "beta.md").exists()
+
+    ds2, mm2, meta2, ws2 = _tiny_docset(tmp_path / "second", ["alpha"])
+    emit_skill(ds2, mm2, meta2, ws2, tmp_path / "out")
+
+    assert (skill_dir / "misc" / "guides" / "alpha.md").exists()
+    assert not (skill_dir / "misc" / "guides" / "beta.md").exists()
+    assert "misc/guides/beta.md" in ws2.report.removed
+
+
+def test_rebuild_keeps_a_hand_edited_file(tmp_path):
+    from rag_skill.emit.skill import emit_skill
+
+    ds, mm, meta, ws = _tiny_docset(tmp_path, ["alpha", "beta"])
+    skill_dir = emit_skill(ds, mm, meta, ws, tmp_path / "out")
+    (skill_dir / "misc" / "guides" / "beta.md").write_text("my own notes\n", encoding="utf-8")
+
+    ds2, mm2, meta2, ws2 = _tiny_docset(tmp_path / "second", ["alpha"])
+    emit_skill(ds2, mm2, meta2, ws2, tmp_path / "out")
+
+    assert (skill_dir / "misc" / "guides" / "beta.md").read_text() == "my own notes\n"
+    assert any("hand-edited" in n for n in ws2.report.notes)
