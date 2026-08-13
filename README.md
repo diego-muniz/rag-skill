@@ -192,6 +192,13 @@ Changed documents are rewritten, new ones added, removed ones deleted. Files you
 
 `robots.txt` is honored by default. `--ignore-robots` exists for sources you own or are licensed to fetch.
 
+One narrow exception is built in: when a spec URL comes from the shipped registry or a
+vendor's own spec catalog, that single document is fetched even if the API host's
+`robots.txt` disallows crawlers — several vendors (HubSpot among them) serve a blanket
+`Disallow: /` from the host that also serves their public OpenAPI descriptors. It applies
+to one named document, never to a crawl, and every such fetch is listed under
+`robotsExempt` in `build-report.json`.
+
 ## Development
 
 ```bash

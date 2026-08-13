@@ -193,6 +193,13 @@ Documentos alterados são reescritos, novos são adicionados, removidos são apa
 
 O `robots.txt` é respeitado por padrão. `--ignore-robots` existe para fontes que você possui ou tem licença para baixar.
 
+Há uma exceção estreita embutida: quando a URL da spec vem do registro embarcado ou do
+catálogo de specs do próprio fornecedor, aquele documento específico é baixado mesmo se o
+`robots.txt` do host de API proibir crawlers — vários fornecedores (a HubSpot entre eles)
+servem um `Disallow: /` geral do mesmo host que publica seus descritores OpenAPI públicos.
+Vale para um documento nomeado, nunca para um crawl, e cada uso aparece em `robotsExempt`
+no `build-report.json`.
+
 ## Desenvolvimento
 
 ```bash
