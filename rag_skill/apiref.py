@@ -30,8 +30,16 @@ _LINE_RE = re.compile(
     rf"^[|\s>*_-]*[`*_ ]*(?P<method>{_M})[\s`*_#:]+(?P<path>/[^\s`*_|)\]]*)",
     re.M)
 # Square/Fern render the method and the path as adjacent block elements, so the
-# markdown ends up as two consecutive short lines.
-_SPLIT_RE = re.compile(rf"^(?P<method>{_M})\s*$\n+^(?P<path>/[^\s`*_|)\]]+)\s*$", re.M)
+# markdown ends up as two consecutive short lines. Vercel puts the full URL there
+# instead, in backticks.
+_SPLIT_RE = re.compile(
+    rf"^(?P<method>{_M})\s*$\n+^[`\s]*(?P<path>(?:https?://)?/?[^\s`*_|)\]]+)`?",
+    re.M)
+# The canonical HTTP request line, as written inside a code fence. Microsoft Graph
+# and many hand-written references declare the operation only this way.
+_REQUEST_LINE_RE = re.compile(
+    rf"^\s*(?P<method>{_M})\s+(?P<path>(?:https?://)?/[^\s`*_|)\]]*)(?:\s+HTTP/[\d.]+)?\s*$",
+    re.M)
 # `curl -X POST https://api.example.com/v1/things`
 _CURL_RE = re.compile(
     r"curl\s+(?P<flags>(?:-[^\s]+\s+(?:'[^']*'|\"[^\"]*\"|[^\s]+)\s+|--[a-z-]+\s+)*)"
@@ -80,6 +88,14 @@ def _clean_path(path: str) -> str | None:
     return path.split("?")[0].split("#")[0]
 
 
+def _split_url(candidate: str) -> tuple[str, str | None]:
+    """Split a matched target into (server, path). Vercel writes the whole URL."""
+    if candidate.startswith(("http://", "https://")):
+        parsed = urlparse(candidate)
+        return f"{parsed.scheme}://{parsed.netloc}", _clean_path(parsed.path)
+    return "", _clean_path(candidate)
+
+
 def _curl_operations(text: str) -> list[Operation]:
     ops: list[Operation] = []
     for m in _CURL_RE.finditer(text):
@@ -120,12 +136,21 @@ def extract_operations(markdown: str) -> list[Operation]:
         path = _clean_path(m.group("path"))
         if path:
             found.append(Operation(m.group("method"), path, confidence=1.0, evidence="heading"))
+    # A fenced block whose line is exactly `METHOD /path` is the operation being
+    # documented, not a sample: that is the HTTP request line, and prose cannot
+    # accidentally take that shape.
+    for fence in _CODE_FENCE_RE.findall(markdown):
+        for m in _REQUEST_LINE_RE.finditer(fence):
+            server, path = _split_url(m.group("path"))
+            if path:
+                found.append(Operation(m.group("method"), path, server,
+                                       confidence=0.9, evidence="request-line"))
     for regex, evidence, score in ((_SPLIT_RE, "block", 0.85), (_LINE_RE, "line", 0.8)):
         for m in regex.finditer(body):
-            path = _clean_path(m.group("path"))
+            server, path = _split_url(m.group("path"))
             if path:
-                found.append(Operation(m.group("method"), path, confidence=score,
-                                       evidence=evidence))
+                found.append(Operation(m.group("method"), path, server,
+                                       confidence=score, evidence=evidence))
     found.extend(_curl_operations(markdown))
 
     best: dict[tuple[str, str], Operation] = {}
@@ -158,6 +183,13 @@ def primary_operation(markdown: str, url: str = "", title: str = "") -> Operatio
     headings = [o for o in ops if o.evidence == "heading"]
     if headings:
         return _title_match(headings, url, title) or headings[0]
+
+    # An HTTP request block lists the variants of one operation, most general first
+    # (`GET /me/messages` before `GET /users/{id}/messages`). Document order decides,
+    # not the title — the variants all match the title equally well.
+    request_lines = [o for o in ops if o.evidence == "request-line"]
+    if request_lines:
+        return request_lines[0]
 
     strong = [o for o in ops if o.confidence >= 0.8]
     if strong:

@@ -124,3 +124,33 @@ def test_method_badge_run_into_the_path_heading():
     op = primary_operation(md, url="https://api-docs.x.dev/api/create-chat-completion",
                            title="Chat Completions API")
     assert (op.method, op.path) == ("POST", "/chat/completions")
+
+
+def test_fenced_http_request_line():
+    """Microsoft Graph declares the operation only as a fenced HTTP request line."""
+    md = ("## HTTP request\n\nTo get all the messages:\n\n"
+          "```\nGET /me/messages\nGET /users/{id}/messages\n```\n")
+    op = primary_operation(md, url="https://learn.microsoft.com/en-us/graph/api/user-list-messages",
+                           title="List messages")
+    assert (op.method, op.path, op.evidence) == ("GET", "/me/messages", "request-line")
+
+
+def test_request_line_with_http_version():
+    md = "```http\nPOST /v1/things HTTP/1.1\nHost: api.x.dev\n```\n"
+    op = primary_operation(md, url="https://x.dev/reference/create-thing")
+    assert (op.method, op.path) == ("POST", "/v1/things")
+
+
+def test_fenced_sample_code_is_still_not_a_request_line():
+    md = ("```python\nresponse = client.get('/v1/things')\nprint(response)\n```\n"
+          "```bash\necho GET /v1/things is how you would call it\n```\n")
+    assert primary_operation(md, url="https://x.dev/docs/tutorial") is None
+
+
+def test_method_followed_by_a_full_url():
+    """Vercel renders the verb, then the absolute URL in backticks."""
+    md = "# Create a new deployment\n\nPOST\n\n`https://api.vercel.com/v13/deployments`Creates a…\n"
+    op = primary_operation(md, url="https://vercel.com/docs/rest-api/reference/endpoints/deployments/create-a-new-deployment",
+                           title="Create a new deployment")
+    assert (op.method, op.path) == ("POST", "/v13/deployments")
+    assert op.server == "https://api.vercel.com"
