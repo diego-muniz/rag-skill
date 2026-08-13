@@ -19,12 +19,36 @@ class FetchBlockedError(Exception):
     """URL disallowed by the host's robots.txt."""
 
 
+# A rate limit answered in half a second is not respected. Wait like we mean it, and
+# obey Retry-After when the host states one.
+_RATE_LIMIT_BASE = 5.0
+MAX_RETRY_AFTER = 60.0
+
+
+def _explain(exc: Exception) -> str:
+    """Turn a transport exception into something a person can act on."""
+    text = str(exc)
+    if "nodename nor servname" in text or "Name or service not known" in text \
+            or "getaddrinfo" in text:
+        return "DNS does not resolve — check the hostname"
+    if isinstance(exc, httpx.ConnectTimeout) or "timed out" in text.lower():
+        return "connection timed out — the host may be slow, blocked or behind a proxy"
+    if "SSL" in text or "CERTIFICATE" in text:
+        return "TLS handshake failed — often a proxy intercepting the connection"
+    if isinstance(exc, httpx.ConnectError):
+        return f"connection refused ({text[:60]})"
+    return f"{type(exc).__name__}: {text[:60]}"
+
+
 class FetchResult(BaseModel):
     url: str
     status: int
     headers: dict[str, str]
     text: str
     from_cache: bool = False
+    # Why status is 0, in words a person can act on ("DNS does not resolve" is a typo
+    # in the URL; "timed out" is a network or proxy problem).
+    error: str = ""
 
 
 class FetchSession:
@@ -88,6 +112,15 @@ class FetchSession:
         if wait > 0:
             time.sleep(wait)
 
+    def _backoff(self, resp: httpx.Response | None, attempt: int) -> float:
+        """How long to wait before retrying, honouring the host's own instruction."""
+        if resp is not None and resp.status_code in (429, 503):
+            header = resp.headers.get("retry-after", "")
+            if header.strip().isdigit():
+                return min(float(header.strip()), MAX_RETRY_AFTER)
+            return _RATE_LIMIT_BASE * (2 ** attempt)
+        return self.retry_base * (2 ** attempt)
+
     def get(self, url: str, *, robots_exempt: bool = False) -> FetchResult:
         """Fetch a URL.
 
@@ -117,18 +150,20 @@ class FetchSession:
                 return FetchResult(**data, from_cache=True)
 
         resp: httpx.Response | None = None
+        last_error = ""
         for attempt in range(3):
             self._throttle(url)
             try:
                 resp = self._client.get(url)
-            except httpx.HTTPError:
-                resp = None
+            except httpx.HTTPError as exc:
+                resp, last_error = None, _explain(exc)
             if resp is not None and resp.status_code not in _RETRY_STATUSES:
                 break
             if attempt < 2:
-                time.sleep(self.retry_base * (2 ** attempt))
+                time.sleep(self._backoff(resp, attempt))
         if resp is None:
-            return FetchResult(url=url, status=0, headers={}, text="")
+            return FetchResult(url=url, status=0, headers={}, text="",
+                               error=last_error or "connection failed")
         result = FetchResult(url=str(resp.url), status=resp.status_code,
                              headers={k.lower(): v for k, v in resp.headers.items()},
                              text=resp.text)

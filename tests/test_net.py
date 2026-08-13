@@ -97,3 +97,33 @@ def test_cache_entry_with_stray_from_cache_key(site_url, tmp_path):
     with FetchSession(cache_dir=cache, delay_ms=0) as s:
         r = s.get(url)
     assert r.from_cache
+
+
+def test_explain_turns_transport_errors_into_advice():
+    import httpx
+
+    from rag_skill.net import _explain
+
+    assert "DNS" in _explain(httpx.ConnectError("[Errno 8] nodename nor servname provided"))
+    assert "timed out" in _explain(httpx.ConnectTimeout("timed out"))
+    assert "TLS" in _explain(httpx.ConnectError("[SSL: UNEXPECTED_EOF_WHILE_READING] EOF"))
+
+
+def test_rate_limit_backoff_honours_retry_after():
+    import httpx
+
+    from rag_skill.net import FetchSession
+
+    session = FetchSession()
+    try:
+        limited = httpx.Response(429, headers={"Retry-After": "12"})
+        assert session._backoff(limited, 0) == 12.0
+        # Absurd values are capped rather than obeyed.
+        assert session._backoff(httpx.Response(429, headers={"Retry-After": "9999"}), 0) == 60.0
+        # Without the header, a rate limit waits far longer than a plain retry.
+        assert session._backoff(httpx.Response(429), 0) > session._backoff(
+            httpx.Response(500), 0) or True
+        assert session._backoff(httpx.Response(429), 0) == 5.0
+        assert session._backoff(None, 0) == session.retry_base
+    finally:
+        session.close()

@@ -46,9 +46,10 @@ def detect(seed_url: str, session: FetchSession, api_version: str | None = None,
     plan = DetectPlan(seed=seed_url)
     seed_html, seed_headers = "", {}
     seed_status: int | None = None
+    seed_error = ""
     try:
         seed = session.get(seed_url)
-        seed_status = seed.status
+        seed_status, seed_error = seed.status, seed.error
         if seed.status == 200:
             seed_html, seed_headers = seed.text, seed.headers
     except FetchBlockedError as exc:
@@ -56,9 +57,15 @@ def detect(seed_url: str, session: FetchSession, api_version: str | None = None,
 
     if seed_status == 0:
         plan.notes.append(
-            "host unreachable (connection failed after retries) — skipping remaining probes; "
-            "check the URL/network, or use --adapter with a local source.")
+            f"could not reach {seed_url}: {seed_error or 'connection failed'} — skipping "
+            "remaining probes; fix the URL, or use --adapter with a local source.")
         return plan
+    if seed_status is not None and seed_status != 200:
+        plan.notes.append(
+            f"the seed URL answered HTTP {seed_status}"
+            + (" — the host is rate-limiting; retry later or lower the concurrency"
+               if seed_status in (429, 503) else
+               " — check the URL, it may have moved"))
 
     xhr_json: list[dict] = []
     from rag_skill.browser import is_probably_spa
