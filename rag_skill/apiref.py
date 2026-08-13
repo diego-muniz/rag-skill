@@ -50,6 +50,9 @@ _CURL_BODY_RE = re.compile(r"(?:^|\s)(-d|--data(?:-raw|-binary|-urlencode)?|-F|-
 
 _CODE_FENCE_RE = re.compile(r"```[^\n]*\n(.*?)```", re.S)
 
+# How far into a page a declaration still counts as the page's opening statement.
+LEAD_CHARS = 200
+
 # Paths that are documentation URLs, asset paths or version-control noise rather
 # than API routes.
 _BAD_PATH_RE = re.compile(
@@ -148,7 +151,15 @@ def extract_operations(markdown: str) -> list[Operation]:
     for regex, evidence, score in ((_SPLIT_RE, "block", 0.85), (_LINE_RE, "line", 0.8)):
         for m in regex.finditer(body):
             server, path = _split_url(m.group("path"))
-            if path:
+            if not path:
+                continue
+            # A page that opens by stating the operation is *about* that operation,
+            # wherever it happens to live in the URL tree. Efí's account-creation page
+            # begins with "**POST /v1/conta-simplificada**" and nothing else does.
+            if m.start() <= LEAD_CHARS:
+                found.append(Operation(m.group("method"), path, server,
+                                       confidence=0.95, evidence="lead"))
+            else:
                 found.append(Operation(m.group("method"), path, server,
                                        confidence=score, evidence=evidence))
     found.extend(_curl_operations(markdown))
@@ -180,9 +191,10 @@ def primary_operation(markdown: str, url: str = "", title: str = "") -> Operatio
     # With no URL to judge by (direct API use, tests), treat the page as reference.
     reference = looks_like_reference_url(url) if url else True
 
-    headings = [o for o in ops if o.evidence == "heading"]
-    if headings:
-        return _title_match(headings, url, title) or headings[0]
+    # A heading, or an opening line that states the operation, settles it on its own.
+    declared = [o for o in ops if o.evidence in ("heading", "lead")]
+    if declared:
+        return _title_match(declared, url, title) or declared[0]
 
     # An HTTP request block lists the variants of one operation, most general first
     # (`GET /me/messages` before `GET /users/{id}/messages`). Document order decides,
@@ -253,4 +265,6 @@ def page_metadata(markdown: str, url: str, title: str = "") -> dict:
 def looks_like_reference_url(url: str) -> bool:
     """Cheap pre-filter: does this URL sit in the API reference area of the docs?"""
     path = urlparse(url).path.lower()
-    return bool(re.search(r"/(api|api-reference|reference|rest|endpoints?|methods)(/|$)", path))
+    # `api-abertura-de-contas` is as much a reference section as `api` is.
+    return bool(re.search(r"/(api[-_][\w-]*|api|reference|rest|endpoints?|methods|operations?)(/|$)",
+                          path))

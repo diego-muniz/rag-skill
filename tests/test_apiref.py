@@ -154,3 +154,24 @@ def test_method_followed_by_a_full_url():
                            title="Create a new deployment")
     assert (op.method, op.path) == ("POST", "/v13/deployments")
     assert op.server == "https://api.vercel.com"
+
+
+def test_page_that_opens_by_stating_the_operation():
+    """Efí's page begins with the declaration and lives outside /reference/."""
+    md = ("**POST /v1/conta-simplificada**\n\n`gn.registration.write`**Requisição**\n\n"
+          "- Cliente final pessoa física\n")
+    op = primary_operation(md, url="https://dev.efipay.com.br/docs/api-abertura-de-contas/cadastro-simplificado",
+                           title="Cadastro Simplificado")
+    assert (op.method, op.path, op.evidence) == ("POST", "/v1/conta-simplificada", "lead")
+
+
+def test_a_declaration_far_down_a_non_reference_page_is_still_ignored():
+    md = ("# Migration guide\n\n" + ("Background prose. " * 40) +
+          "\n\nPOST /v1/things\n\nmore prose\n")
+    assert primary_operation(md, url="https://x.dev/blog/migration", title="Migration guide") is None
+
+
+def test_api_prefixed_path_segments_count_as_reference():
+    assert looks_like_reference_url("https://dev.efipay.com.br/docs/api-pix/endpoints")
+    assert looks_like_reference_url("https://x.dev/docs/api-abertura-de-contas/cadastro")
+    assert not looks_like_reference_url("https://x.dev/blog/apiary-vs-swagger")
