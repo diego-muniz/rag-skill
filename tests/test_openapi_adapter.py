@@ -156,3 +156,73 @@ def test_local_refs_still_inline_when_another_ref_is_dangling(tmp_path):
     op = [d for d in docs if d.raw_type == "openapi-operation"][0].content["operation"]
     body = op["requestBody"]["content"]["application/json"]["schema"]
     assert body["title"] == "Thing"  # the resolvable ref was inlined
+
+
+def test_heavily_shared_schemas_resolve_in_reasonable_time(tmp_path):
+    """Fallback resolution must expand each pointer once, not once per occurrence.
+
+    Without memoization this doubles at every level and never finishes — the shape
+    Square's specification has.
+    """
+    import json
+    import time
+
+    from rag_skill.adapters.base import Source, Workspace
+    from rag_skill.adapters.openapi import OpenAPIAdapter
+
+    schemas = {"L0": {"type": "string"}}
+    for level in range(1, 22):
+        prev = f"#/components/schemas/L{level - 1}"
+        schemas[f"L{level}"] = {"type": "object", "properties": {
+            "a": {"$ref": prev}, "b": {"$ref": prev}}}
+    spec = {
+        "openapi": "3.0.0", "info": {"title": "X", "version": "1"},
+        "components": {"schemas": schemas},
+        "paths": {"/things": {"post": {
+            "operationId": "createThing",
+            "requestBody": {"content": {"application/json": {
+                "schema": {"$ref": "#/components/schemas/L21"}}}},
+            # Forces the fallback path: jsonref cannot resolve this one.
+            "responses": {"200": {"content": {"application/json": {
+                "schema": {"$ref": "https://absent.example/x.json#/nope"}}}}},
+        }}},
+    }
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec))
+    ws = Workspace(root=tmp_path / "ws")
+
+    started = time.monotonic()
+    docs = OpenAPIAdapter().ingest(Source(id="s1", location=str(path), adapter="openapi"), ws)
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 10
+    op = [d for d in docs if d.raw_type == "openapi-operation"][0].content["operation"]
+    schema = op["requestBody"]["content"]["application/json"]["schema"]
+    assert schema["properties"]["a"]["properties"]["b"]["type"] == "object"
+
+
+def test_self_referential_schema_terminates(tmp_path):
+    import json
+
+    from rag_skill.adapters.base import Source, Workspace
+    from rag_skill.adapters.openapi import OpenAPIAdapter
+
+    spec = {
+        "openapi": "3.0.0", "info": {"title": "X", "version": "1"},
+        "components": {"schemas": {"Node": {"type": "object", "properties": {
+            "child": {"$ref": "#/components/schemas/Node"}}}}},
+        "paths": {"/nodes": {"get": {
+            "operationId": "getNode",
+            "responses": {"200": {"content": {"application/json": {
+                "schema": {"$ref": "#/components/schemas/Node"}}}}},
+            "requestBody": {"content": {"application/json": {
+                "schema": {"$ref": "https://absent.example/x.json#/nope"}}}},
+        }}},
+    }
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec))
+    ws = Workspace(root=tmp_path / "ws")
+
+    docs = OpenAPIAdapter().ingest(Source(id="s1", location=str(path), adapter="openapi"), ws)
+
+    assert len([d for d in docs if d.raw_type == "openapi-operation"]) == 1

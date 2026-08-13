@@ -91,30 +91,52 @@ def _resolve_refs(spec: dict, location: str, ws: Workspace) -> dict:
         ws.report.notes.append(
             f"{location}: some $refs could not be resolved ({type(exc).__name__}); "
             "affected schemas are kept as $ref pointers")
-        return _strip_refs(_resolve_local_refs(spec))
+        # Already plain dicts — no jsonref proxies to strip.
+        return _resolve_local_refs(spec)
 
 
-def _resolve_local_refs(spec: dict, _depth: int = 0) -> dict:
-    """Best-effort inlining of same-document refs only, leaving the rest untouched."""
-    def walk(node, depth: int):
-        if depth > 12:
-            return node
+def _pointer(spec: dict, ref: str):
+    """Follow a same-document JSON pointer, or None when it dangles."""
+    target = spec
+    for part in ref[2:].split("/"):
+        part = part.replace("~1", "/").replace("~0", "~")
+        if not isinstance(target, dict) or part not in target:
+            return None
+        target = target[part]
+    return target
+
+
+def _resolve_local_refs(spec: dict) -> dict:
+    """Best-effort inlining of same-document refs, leaving unresolvable ones as-is.
+
+    Each pointer is expanded once and reused. Without that the cost is combinatorial:
+    Square's spec has 334 operations over a deeply shared schema library, and naive
+    re-expansion at every occurrence does not finish.
+    """
+    cache: dict[str, object] = {}
+
+    def walk(node, active: frozenset):
         if isinstance(node, dict):
             ref = node.get("$ref")
             if isinstance(ref, str) and ref.startswith("#/"):
-                target = spec
-                for part in ref[2:].split("/"):
-                    part = part.replace("~1", "/").replace("~0", "~")
-                    if not isinstance(target, dict) or part not in target:
-                        return node  # dangling: keep the pointer as documentation
-                    target = target[part]
-                return walk(target, depth + 1)
-            return {k: walk(v, depth) for k, v in node.items()}
+                if ref in active:
+                    return {"$ref": ref}  # cycle: keep the pointer as documentation
+                if ref in cache:
+                    return cache[ref]
+                target = _pointer(spec, ref)
+                if target is None:
+                    return node  # dangling: keep the pointer as documentation
+                resolved = walk(target, active | {ref})
+                if not active:
+                    # Only cache expansions computed outside a truncated cycle.
+                    cache[ref] = resolved
+                return resolved
+            return {k: walk(v, active) for k, v in node.items()}
         if isinstance(node, list):
-            return [walk(v, depth) for v in node]
+            return [walk(v, active) for v in node]
         return node
 
-    return walk(spec, _depth)
+    return walk(spec, frozenset())
 
 
 class OpenAPIAdapter:
