@@ -116,3 +116,11 @@ def test_heading_evidence_counts_outside_the_reference_section():
     md = "# Tutorial\n\n## POST /v1/things\n\nCall it like this.\n"
     op = primary_operation(md, url="https://x.dev/docs/tutorial", title="Tutorial")
     assert (op.method, op.path) == ("POST", "/v1/things")
+
+
+def test_method_badge_run_into_the_path_heading():
+    """Converters glue the method badge to the heading: `POST## /chat/completions`."""
+    md = "Chat Completions\n\nPOST## /chat/completions\n\nCreates a completion.\n"
+    op = primary_operation(md, url="https://api-docs.x.dev/api/create-chat-completion",
+                           title="Chat Completions API")
+    assert (op.method, op.path) == ("POST", "/chat/completions")

@@ -24,8 +24,10 @@ _HEADING_RE = re.compile(
     rf"^#{{1,6}}\s+[`*_ ]*(?P<method>{_M})[`*_ ]*\s+[`*_ ]*(?P<path>/[^\s`*_)\]]*)",
     re.M | re.I)
 # A standalone line, optionally inside backticks/bold, optionally as a table cell.
+# The separator is generous because converters run the method badge straight into the
+# path heading: DeepSeek's pages come out as `POST## /chat/completions`.
 _LINE_RE = re.compile(
-    rf"^[|\s>*_-]*[`*_ ]*(?P<method>{_M})[`*_ ]*[:\s]+[`*_ ]*(?P<path>/[^\s`*_|)\]]*)",
+    rf"^[|\s>*_-]*[`*_ ]*(?P<method>{_M})[\s`*_#:]+(?P<path>/[^\s`*_|)\]]*)",
     re.M)
 # Square/Fern render the method and the path as adjacent block elements, so the
 # markdown ends up as two consecutive short lines.
