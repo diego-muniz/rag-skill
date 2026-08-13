@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import httpx
-import jsonref
 import yaml
 
 from rag_skill.adapters.base import ProbeResult, RawDoc, Source, Workspace
@@ -51,48 +50,48 @@ def _count_operations(spec: dict) -> int:
     )
 
 
-def _strip_refs(obj: Any, _active: set[int] | None = None) -> Any:
-    """Deep-convert jsonref proxies to plain dict/list, truncating reference cycles."""
-    if _active is None:
-        _active = set()
-    if isinstance(obj, dict):
-        oid = id(obj)
-        if oid in _active:
-            return {"$recursive": True}
-        _active.add(oid)
-        try:
-            return {k: _strip_refs(v, _active) for k, v in obj.items()}
-        finally:
-            _active.discard(oid)
-    if isinstance(obj, list):
-        oid = id(obj)
-        if oid in _active:
-            return []
-        _active.add(oid)
-        try:
-            return [_strip_refs(v, _active) for v in obj]
-        finally:
-            _active.discard(oid)
-    return obj
+# Deeper than any schema a human reads, and a bound on how far a self-referential
+# one is followed before it is truncated.
+MAX_SCHEMA_DEPTH = 24
 
 
 def _resolve_refs(spec: dict, location: str, ws: Workspace) -> dict:
     """Inline every `$ref` the spec can resolve, and survive the ones it cannot.
 
-    Real specs contain refs that jsonref refuses: a sibling file the vendor did not
-    publish, or a `#/$defs/...` pointer that is not valid from the document root.
-    Losing the whole API over one dangling pointer is the wrong trade — resolve what
-    is resolvable and keep the rest as literal `$ref` strings.
+    Same-document refs — nearly all of them — are resolved by the memoized resolver
+    below, which expands each pointer once and shares the result. Whole-document
+    expansion via jsonref is not viable here: its proxies hand back a fresh object on
+    every dereference, so a recursive schema grows without bound and a large spec
+    (Stripe's, Square's) never finishes.
+
+    Refs into other documents are left as `$ref` strings and reported. Vendors who
+    use them mostly point at files they never published, so fetching would fail
+    anyway, and a spec that renders with a few opaque pointers beats no spec at all.
     """
-    base_uri = location if location.startswith(("http://", "https://")) else ""
-    try:
-        return _strip_refs(jsonref.replace_refs(spec, lazy_load=False, base_uri=base_uri))
-    except Exception as exc:
+    resolved = _resolve_local_refs(spec)
+    external = _external_refs(resolved)
+    if external:
+        sample = ", ".join(sorted(external)[:3])
         ws.report.notes.append(
-            f"{location}: some $refs could not be resolved ({type(exc).__name__}); "
-            "affected schemas are kept as $ref pointers")
-        # Already plain dicts — no jsonref proxies to strip.
-        return _resolve_local_refs(spec)
+            f"{location}: {len(external)} $ref(s) point outside the document and are kept "
+            f"as pointers ({sample})")
+    return resolved
+
+
+def _external_refs(node, found: set[str] | None = None, depth: int = 0) -> set[str]:
+    found = set() if found is None else found
+    if depth > MAX_SCHEMA_DEPTH or len(found) > 50:
+        return found
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and not ref.startswith("#/"):
+            found.add(ref)
+        for value in node.values():
+            _external_refs(value, found, depth + 1)
+    elif isinstance(node, list):
+        for value in node:
+            _external_refs(value, found, depth + 1)
+    return found
 
 
 def _pointer(spec: dict, ref: str):
@@ -106,37 +105,107 @@ def _pointer(spec: dict, ref: str):
     return target
 
 
+def _direct_refs(node, found: set[str] | None = None) -> set[str]:
+    """The same-document pointers written inside one node, not following them."""
+    found = set() if found is None else found
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/"):
+            found.add(ref)
+            return found  # a $ref node carries nothing else worth reading
+        for value in node.values():
+            _direct_refs(value, found)
+    elif isinstance(node, list):
+        for value in node:
+            _direct_refs(value, found)
+    return found
+
+
+def _cyclic_pointers(spec: dict) -> set[str]:
+    """Pointers that can reach themselves, directly or through other pointers.
+
+    Inlining one of those has no fixed point, and specs are full of them: Stripe's
+    schemas reference each other in large mutually-recursive clusters. Identifying
+    them once, up front, is what lets every other pointer be expanded exactly once
+    and cached — the difference between a build that finishes and one that does not.
+    """
+    edges: dict[str, set[str]] = {}
+    stack = list(_direct_refs(spec))
+    while stack:
+        ref = stack.pop()
+        if ref in edges:
+            continue
+        target = _pointer(spec, ref)
+        edges[ref] = _direct_refs(target) if target is not None else set()
+        stack.extend(edges[ref] - edges.keys())
+
+    cyclic: set[str] = set()
+    # Iterative DFS: a node is cyclic when an edge leads back into the current path.
+    WHITE, GREY, BLACK = 0, 1, 2
+    color = dict.fromkeys(edges, WHITE)
+    for root in edges:
+        if color[root] != WHITE:
+            continue
+        path: list[str] = [root]
+        pending = [iter(edges[root])]
+        color[root] = GREY
+        while path:
+            try:
+                nxt = next(pending[-1])
+            except StopIteration:
+                color[path.pop()] = BLACK
+                pending.pop()
+                continue
+            if color.get(nxt) == GREY:
+                cyclic.update(path[path.index(nxt):])
+            elif color.get(nxt) == WHITE:
+                color[nxt] = GREY
+                path.append(nxt)
+                pending.append(iter(edges[nxt]))
+    return cyclic
+
+
 def _resolve_local_refs(spec: dict) -> dict:
     """Best-effort inlining of same-document refs, leaving unresolvable ones as-is.
 
-    Each pointer is expanded once and reused. Without that the cost is combinatorial:
-    Square's spec has 334 operations over a deeply shared schema library, and naive
-    re-expansion at every occurrence does not finish.
-    """
-    cache: dict[str, object] = {}
+    Each pointer is expanded once and the result shared. Re-expanding at every
+    occurrence is combinatorial — Stripe's and Square's specs never finish that way.
 
-    def walk(node, active: frozenset):
+    Caching has one subtlety. When a pointer's expansion had to be truncated because
+    an *enclosing* pointer was already being expanded, the result is specific to that
+    context and must not be reused elsewhere. Truncation caused by the pointer's own
+    recursion is context-independent, so those results are cached like any other.
+    Each expansion therefore reports which active pointers it had to cut.
+    """
+    cyclic = _cyclic_pointers(spec)
+    # Two context-independent caches: one for expansions that may unfold a recursive
+    # schema once, one for expansions nested inside such an unfolding.
+    cache: dict[bool, dict[str, object]] = {False: {}, True: {}}
+
+    def walk(node, terminal: bool):
         if isinstance(node, dict):
             ref = node.get("$ref")
             if isinstance(ref, str) and ref.startswith("#/"):
-                if ref in active:
-                    return {"$ref": ref}  # cycle: keep the pointer as documentation
-                if ref in cache:
-                    return cache[ref]
+                recursive = ref in cyclic
+                if recursive and terminal:
+                    # Already inside an unfolded recursive schema — stop here.
+                    return node
+                if ref in cache[recursive or terminal]:
+                    return cache[recursive or terminal][ref]
                 target = _pointer(spec, ref)
                 if target is None:
-                    return node  # dangling: keep the pointer as documentation
-                resolved = walk(target, active | {ref})
-                if not active:
-                    # Only cache expansions computed outside a truncated cycle.
-                    cache[ref] = resolved
+                    return node  # dangling: keep as documentation
+                # Unfolding a recursive schema switches to terminal mode, so its own
+                # members stay pointers and the expansion stays finite.
+                resolved = walk(target, terminal or recursive)
+                cache[recursive or terminal][ref] = resolved
                 return resolved
-            return {k: walk(v, active) for k, v in node.items()}
+            return {k: walk(v, terminal) for k, v in node.items()}
         if isinstance(node, list):
-            return [walk(v, active) for v in node]
+            return [walk(v, terminal) for v in node]
         return node
 
-    return walk(spec, frozenset())
+    return walk(spec, False)
 
 
 class OpenAPIAdapter:

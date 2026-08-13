@@ -126,7 +126,7 @@ def test_dangling_ref_does_not_lose_the_spec(tmp_path):
     ops = [d for d in docs if d.raw_type == "openapi-operation"]
     assert len(ops) == 1
     assert ops[0].content["operation"]["operationId"] == "listThings"
-    assert any("could not be resolved" in n for n in ws.report.notes)
+    assert any("point outside the document" in n for n in ws.report.notes)
 
 
 def test_local_refs_still_inline_when_another_ref_is_dangling(tmp_path):
@@ -182,7 +182,6 @@ def test_heavily_shared_schemas_resolve_in_reasonable_time(tmp_path):
             "operationId": "createThing",
             "requestBody": {"content": {"application/json": {
                 "schema": {"$ref": "#/components/schemas/L21"}}}},
-            # Forces the fallback path: jsonref cannot resolve this one.
             "responses": {"200": {"content": {"application/json": {
                 "schema": {"$ref": "https://absent.example/x.json#/nope"}}}}},
         }}},
@@ -226,3 +225,65 @@ def test_self_referential_schema_terminates(tmp_path):
     docs = OpenAPIAdapter().ingest(Source(id="s1", location=str(path), adapter="openapi"), ws)
 
     assert len([d for d in docs if d.raw_type == "openapi-operation"]) == 1
+
+
+def test_mutually_recursive_schemas_do_not_blow_up(tmp_path):
+    """Stripe's schemas reference each other in large recursive clusters.
+
+    Truncating only on re-entry is not enough — the clusters must be identified up
+    front, or expansion never terminates.
+    """
+    import json
+    import time
+
+    from rag_skill.adapters.base import Source, Workspace
+    from rag_skill.adapters.openapi import OpenAPIAdapter
+
+    # A ring of 12 schemas, each referencing the next and a shared leaf twice.
+    schemas = {"Leaf": {"type": "string"}}
+    ring = 12
+    for i in range(ring):
+        schemas[f"S{i}"] = {"type": "object", "properties": {
+            "next": {"$ref": f"#/components/schemas/S{(i + 1) % ring}"},
+            "a": {"$ref": "#/components/schemas/Leaf"},
+            "b": {"$ref": "#/components/schemas/Leaf"},
+        }}
+    paths = {f"/r{i}": {"get": {
+        "operationId": f"getR{i}",
+        "responses": {"200": {"content": {"application/json": {
+            "schema": {"$ref": f"#/components/schemas/S{i}"}}}}},
+    }} for i in range(ring)}
+    spec = {"openapi": "3.0.0", "info": {"title": "X", "version": "1"},
+            "components": {"schemas": schemas}, "paths": paths}
+    path = tmp_path / "spec.json"
+    path.write_text(json.dumps(spec))
+    ws = Workspace(root=tmp_path / "ws")
+
+    started = time.monotonic()
+    docs = OpenAPIAdapter().ingest(Source(id="s1", location=str(path), adapter="openapi"), ws)
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 10
+    ops = [d for d in docs if d.raw_type == "openapi-operation"]
+    assert len(ops) == ring
+    schema = ops[0].content["operation"]["responses"]["200"]["content"][
+        "application/json"]["schema"]
+    # Recursive members stay as pointers; the acyclic leaf is inlined.
+    assert schema["properties"]["next"] == {"$ref": "#/components/schemas/S1"}
+    assert schema["properties"]["a"] == {"type": "string"}
+
+
+def test_cyclic_pointer_detection():
+    from rag_skill.adapters.openapi import _cyclic_pointers
+
+    spec = {"components": {"schemas": {
+        "A": {"properties": {"b": {"$ref": "#/components/schemas/B"}}},
+        "B": {"properties": {"a": {"$ref": "#/components/schemas/A"}}},
+        "C": {"properties": {"a": {"$ref": "#/components/schemas/A"}}},
+        "D": {"type": "string"},
+    }}, "paths": {"/x": {"get": {"responses": {"200": {
+        "schema": {"$ref": "#/components/schemas/C"}}}}}}}
+
+    cyclic = _cyclic_pointers(spec)
+
+    assert cyclic == {"#/components/schemas/A", "#/components/schemas/B"}
