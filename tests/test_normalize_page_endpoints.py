@@ -139,3 +139,20 @@ def test_links_inside_a_title_are_absolutized(tmp_path):
     ds = normalize([raw], [src], name="x", ws=ws)
 
     assert "](https://platform.x.dev/docs/api-reference/responses)" in ds.documents[0].title
+
+
+def test_parent_relative_links_resolve_against_the_seed_section(tmp_path):
+    """OpenAI's spec writes `](../admin-api-keys)` relative to its own docs section."""
+    from rag_skill.adapters.base import Source, Workspace
+    from rag_skill.normalize import normalize
+
+    ws = Workspace(root=tmp_path / "ws")
+    raw = _page("Requires an [admin API key](../admin-api-keys).\n",
+                "https://platform.x.dev/docs/api-reference/fine-tuning", "Fine-tuning")
+    src = Source(id="s1", location="https://platform.x.dev/docs/api-reference",
+                 adapter="llmstxt")
+
+    ds = normalize([raw], [src], name="x", ws=ws)
+
+    body = (ws.documents_dir / ds.documents[0].filename).read_text()
+    assert "](https://platform.x.dev/docs/admin-api-keys)" in body
