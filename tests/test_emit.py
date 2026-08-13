@@ -121,3 +121,34 @@ def test_rebuild_keeps_a_hand_edited_file(tmp_path):
 
     assert (skill_dir / "misc" / "guides" / "beta.md").read_text() == "my own notes\n"
     assert any("hand-edited" in n for n in ws2.report.notes)
+
+
+def test_rebuild_cleans_up_after_an_interrupted_build(tmp_path):
+    """A killed build writes documents but no lockfile; validate then flags orphans."""
+    from rag_skill.emit.skill import emit_skill
+
+    ds, mm, meta, ws = _tiny_docset(tmp_path, ["alpha"])
+    skill_dir = emit_skill(ds, mm, meta, ws, tmp_path / "out")
+    orphan = skill_dir / "misc" / "guides" / "ghost.md"
+    orphan.write_text("---\ntitle: Ghost\nkind: guide\ncontentHash: sha256:abc\n---\n\nx\n",
+                      encoding="utf-8")
+
+    ds2, mm2, meta2, ws2 = _tiny_docset(tmp_path / "second", ["alpha"])
+    emit_skill(ds2, mm2, meta2, ws2, tmp_path / "out")
+
+    assert not orphan.exists()
+    assert "misc/guides/ghost.md" in ws2.report.removed
+
+
+def test_rebuild_leaves_files_it_never_wrote_alone(tmp_path):
+    from rag_skill.emit.skill import emit_skill
+
+    ds, mm, meta, ws = _tiny_docset(tmp_path, ["alpha"])
+    skill_dir = emit_skill(ds, mm, meta, ws, tmp_path / "out")
+    mine = skill_dir / "NOTES.md"
+    mine.write_text("# my own notes\n", encoding="utf-8")
+
+    ds2, mm2, meta2, ws2 = _tiny_docset(tmp_path / "second", ["alpha"])
+    emit_skill(ds2, mm2, meta2, ws2, tmp_path / "out")
+
+    assert mine.read_text() == "# my own notes\n"

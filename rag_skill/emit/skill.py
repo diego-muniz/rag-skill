@@ -175,6 +175,25 @@ def _previous_files(skill_dir: Path) -> dict[str, str]:
         return {}
 
 
+def _generated_files(skill_dir: Path) -> set[str]:
+    """Documents that carry rag-skill's own front matter.
+
+    A build that was interrupted leaves files behind without ever writing a lockfile
+    to record them, so they are invisible to the lock-based comparison and every
+    later `validate` reports them as orphans. The `contentHash` line is the marker
+    this tool stamps on everything it writes.
+    """
+    found = set()
+    for path in skill_dir.rglob("*.md"):
+        try:
+            head = path.read_text(encoding="utf-8")[:600]
+        except OSError:
+            continue
+        if head.startswith("---\n") and "\ncontentHash: sha256:" in head:
+            found.add(str(path.relative_to(skill_dir)))
+    return found
+
+
 def _prune_stale(skill_dir: Path, previous: dict[str, str], written: dict[str, str],
                  ws: Workspace) -> None:
     """Remove documents a previous build produced that this one no longer produces.
@@ -184,7 +203,7 @@ def _prune_stale(skill_dir: Path, previous: dict[str, str], written: dict[str, s
     an agent would then cite. Only files this tool generated *and* nobody has edited
     since are removed; anything hand-edited is kept and reported.
     """
-    for rel in sorted(set(previous) - set(written)):
+    for rel in sorted((set(previous) | _generated_files(skill_dir)) - set(written)):
         path = skill_dir / rel
         if not path.is_file():
             continue
@@ -192,7 +211,7 @@ def _prune_stale(skill_dir: Path, previous: dict[str, str], written: dict[str, s
             current = sha256_text(path.read_text(encoding="utf-8"))
         except OSError:
             continue
-        if current != previous[rel]:
+        if rel in previous and current != previous[rel]:
             ws.report.notes.append(f"kept hand-edited file no longer generated: {rel}")
             continue
         path.unlink()
