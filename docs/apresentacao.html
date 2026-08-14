@@ -73,6 +73,7 @@
     padding:1rem 1.15rem;overflow-x:auto;margin:0;border-radius:2px;
     font-family:var(--mono);font-size:.84rem;line-height:1.65;color:var(--ink-2)}
   pre b{color:var(--ink);font-weight:600}
+  pre .c{color:var(--ink-3)}
   .m{color:var(--accent);font-weight:600}
 
   .stats{display:grid;gap:1px;background:var(--rule);border:1px solid var(--rule);
@@ -101,7 +102,7 @@
 
 <main class="deck" id="deck">
 
-  <section class="slide"><span class="num">01</span><div class="wrap">
+  <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Documentação → Agent Skill</span>
     <h1>rag-skill</h1>
     <p class="lead">Transforma a documentação de uma API — site, spec OpenAPI, PDF, repositório — numa <b>pasta que o Copilot e o Claude Code carregam sozinhos</b>, com cada documento carregando o link canônico da fonte.</p>
@@ -111,7 +112,7 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
 ✓ skill pronta: skills/more-us-stripe</pre>
   </div></section>
 
-  <section class="slide"><span class="num">02</span><div class="wrap">
+  <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">O problema</span>
     <h2>Apontar um agente para uma URL não funciona</h2>
     <div class="cols">
@@ -120,7 +121,33 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
     </div>
   </div></section>
 
-  <section class="slide"><span class="num">03</span><div class="wrap">
+  <section class="slide"><span class="num"></span><div class="wrap">
+    <span class="eyebrow">Como usar</span>
+    <h2>Do zero à skill em três comandos</h2>
+    <div class="cols">
+      <pre><span class="c"># 1 · instalar como comando global</span>
+git clone …/rag-skill && cd rag-skill
+uv tool install --editable .
+
+<span class="c"># 2 · ver o plano, sem construir nada</span>
+rag-skill <b>detect</b> https://docs.stripe.com/api
+
+<span class="c"># 3 · construir e instalar</span>
+rag-skill https://docs.stripe.com/api</pre>
+      <div style="display:grid;gap:.9rem">
+        <p>O <code>detect</code> é o passo que economiza tempo: mostra a plataforma, cada spec encontrada e <em>por qual caminho</em>, antes de baixar nada.</p>
+        <p>O build escreve em <code>./skills/&lt;nome&gt;/</code> e copia para <code>~/.copilot/skills/</code> e <code>~/.claude/skills/</code>. A partir daí o agente carrega sozinho quando você perguntar sobre aquela API.</p>
+      </div>
+    </div>
+    <pre><span class="c"># quando o padrão não basta</span>
+rag-skill build &lt;url&gt; --name minha-api \
+  <b>--spec</b> https://…/openapi.json   <span class="c">← a spec que a doc não linka</span>
+  <b>--max-pages</b> 300                 <span class="c">← teto de páginas num site grande</span>
+  <b>--browser</b> on                    <span class="c">← renderiza SPA com Playwright</span>
+  <b>--api-version</b> v2                <span class="c">← escolhe entre versões</span></pre>
+  </div></section>
+
+  <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">O pipeline</span>
     <h2>Quatro estágios</h2>
     <div class="flow">
@@ -132,7 +159,25 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
     <p>O <code>ragskill.lock.json</code> guarda fonte e hash de cada documento, então <code>rag-skill update</code> reconstrói só o que mudou — e preserva o que você editou à mão.</p>
   </div></section>
 
-  <section class="slide"><span class="num">04</span><div class="wrap">
+  <section class="slide"><span class="num"></span><div class="wrap">
+    <span class="eyebrow">Por trás · o que decide o resultado</span>
+    <h2>Seis rotas para montar a mesma skill</h2>
+    <p>A ferramenta não tem um caminho único. Ela descobre qual material a documentação oferece e escolhe a rota mais rica disponível — combinando mais de uma quando faz sentido.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Rota</th><th>Escolhida quando</th><th>O que produz</th></tr></thead>
+      <tbody>
+        <tr><td>OpenAPI</td><td>uma spec é encontrada por qualquer dos 8 caminhos</td><td class="yes">endpoint completo: parâmetros, body, respostas, erros, cURL</td></tr>
+        <tr><td>ReadMe.io</td><td>a página traz a spec embutida no próprio HTML</td><td class="yes">endpoint estruturado <em>+</em> as regras de negócio da prosa</td></tr>
+        <tr><td>llms.txt</td><td>o site publica o índice em markdown</td><td>markdown limpo, sem scraping — e specs linkadas ali</td></tr>
+        <tr><td>Crawl</td><td>há sitemap, ou links a seguir</td><td>HTML → markdown, com extração de método e caminho</td></tr>
+        <tr><td>Browser</td><td><code>--browser on</code> numa SPA</td><td>Playwright renderiza antes de extrair</td></tr>
+        <tr><td>Local</td><td>PDF, repositório git ou pasta</td><td>docling/pdfplumber, ou globs via <code>--include</code></td></tr>
+      </tbody>
+    </table></div>
+    <div class="note"><b>As rotas se somam.</b> Na Stripe, a spec dá 589 endpoints estruturados e o <code>llms.txt</code> dá 373 guias — e os endpoints que apareceriam duas vezes são deduplicados por <code>operationId</code>.</div>
+  </div></section>
+
+  <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Estágio 1 · o núcleo</span>
     <h2>Onde a spec se esconde</h2>
     <p>Quase todo fornecedor renderiza a referência a partir de um OpenAPI. Quase nenhum o serve em <code>/openapi.json</code>. A busca vai do mais barato ao mais caro:</p>
@@ -149,7 +194,7 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
     <p>Várias specs de APIs <em>diferentes</em> são todas mantidas; várias versões da <em>mesma</em> colapsam para a mais nova.</p>
   </div></section>
 
-  <section class="slide"><span class="num">05</span><div class="wrap">
+  <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Estágio 3 · quando não há spec</span>
     <h2>A evidência é pesada, não casada</h2>
     <p>As páginas ainda declaram a operação. Mas as mesmas formas aparecem em tutoriais que só <em>chamam</em> a API — então cada tipo de evidência vale conforme o quanto se sustenta sozinho.</p>
@@ -167,7 +212,7 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
     <p>Tudo isso é parsing determinístico — <b>nenhum modelo envolvido</b> na extração.</p>
   </div></section>
 
-  <section class="slide"><span class="num">06</span><div class="wrap">
+  <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">O caso difícil</span>
     <h2>Uma página, muitas operações</h2>
     <div class="cols">
@@ -186,7 +231,7 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
     </div>
   </div></section>
 
-  <section class="slide"><span class="num">07</span><div class="wrap">
+  <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">O que sai</span>
     <h2>A estrutura da skill</h2>
     <pre><b>more-us-stripe/</b>
@@ -200,7 +245,7 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
     <p>Cada documento carrega <code>method</code>, <code>path</code>, <code>sourceUrl</code> e <code>contentHash</code> no front matter — o que permite ao agente grepar por operação e citar a origem exata.</p>
   </div></section>
 
-  <section class="slide"><span class="num">08</span><div class="wrap">
+  <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Uso</span>
     <h2>Comandos</h2>
     <div class="tablewrap"><table>
@@ -215,7 +260,7 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
     </table></div>
   </div></section>
 
-  <section class="slide"><span class="num">09</span><div class="wrap">
+  <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Como foi medido</span>
     <h2>623 documentações, três rodadas</h2>
     <div class="stats">
@@ -228,7 +273,7 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
     <div class="note"><b>Retorno decrescente:</b> a primeira rodada rendeu 15 correções; a segunda, 7; a terceira, 4 — e essas já eram refinamentos de precisão, não lacunas estruturais.</div>
   </div></section>
 
-  <section class="slide"><span class="num">10</span><div class="wrap">
+  <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Honestidade sobre limites</span>
     <h2>O que ainda não resolve</h2>
     <ul class="plain">
@@ -243,6 +288,9 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
 </main>
 
 <script>
+  document.querySelectorAll('.slide').forEach((el,i)=>{
+    el.querySelector('.num').textContent = String(i+1).padStart(2,'0');
+  });
   const deck = document.getElementById('deck'), bar = document.getElementById('bar');
   const slides = [...document.querySelectorAll('.slide')];
   deck.addEventListener('scroll', () => {
