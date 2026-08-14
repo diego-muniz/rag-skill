@@ -125,14 +125,15 @@ normalized: <b>611 endpoints</b>, 373 guides
   <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Como usar</span>
     <h2>Três comandos</h2>
-    <pre><span class="c"># instalar</span>
-uv tool install --editable .
+    <pre><span class="c"># instalar — no seu usuário, sem admin</span>
+git clone …/rag-skill && cd rag-skill
+uv sync
 
 <span class="c"># ver o plano, sem baixar nada</span>
-rag-skill <b>detect</b> https://docs.stripe.com/api
+uv run rag-skill <b>detect</b> https://docs.stripe.com/api
 
-<span class="c"># construir e instalar</span>
-rag-skill https://docs.stripe.com/api</pre>
+<span class="c"># construir → ~/.claude/skills e ~/.copilot/skills</span>
+uv run rag-skill https://docs.stripe.com/api</pre>
     <pre><span class="c"># quando o padrão não basta</span>
 --spec &lt;url&gt;      <span class="c">a spec que a doc não linka</span>
 --max-pages 300   <span class="c">teto num site grande</span>
