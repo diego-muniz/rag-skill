@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
+import socket
 import threading
 import time
 import urllib.robotparser
@@ -23,6 +25,41 @@ class FetchBlockedError(Exception):
 # obey Retry-After when the host states one.
 _RATE_LIMIT_BASE = 5.0
 MAX_RETRY_AFTER = 60.0
+
+
+_private_cache: dict[str, bool] = {}
+_private_lock = threading.Lock()
+
+
+def is_private_url(url: str) -> bool:
+    """True when the URL resolves to a loopback, private or link-local address.
+
+    Used to decide whether a URL *discovered in someone else's page* may be
+    fetched. A documentation site we do not control can name any URL it likes,
+    including http://169.254.169.254/ — the cloud metadata service.
+    """
+    host = urlparse(url).hostname
+    if not host:
+        return False
+    with _private_lock:
+        if host in _private_cache:
+            return _private_cache[host]
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except (socket.gaierror, UnicodeError, ValueError):
+        # Unresolvable: the fetch will fail anyway, and calling it private would
+        # only hide the real error.
+        verdict = False
+    else:
+        verdict = any(
+            ipaddress.ip_address(info[4][0]).is_private
+            or ipaddress.ip_address(info[4][0]).is_loopback
+            or ipaddress.ip_address(info[4][0]).is_link_local
+            or ipaddress.ip_address(info[4][0]).is_reserved
+            for info in infos)
+    with _private_lock:
+        _private_cache[host] = verdict
+    return verdict
 
 
 def _explain(exc: Exception) -> str:

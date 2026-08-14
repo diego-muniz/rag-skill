@@ -26,11 +26,31 @@ def _md_title(text: str, fallback: str) -> str:
     return m.group(1).strip() if m else fallback
 
 
+# Git transports that run a command instead of speaking a network protocol.
+# `git clone "ext::sh -c id"` executes that shell, so a repository location is
+# only ever accepted over a transport that fetches.
+_SAFE_SCHEMES = ("https://", "http://", "git://", "ssh://", "git@")
+
+
+def check_transport(location: str) -> None:
+    """Reject a git location whose transport would execute a command."""
+    if location.startswith(_SAFE_SCHEMES):
+        return
+    if "::" in location.split("/", 1)[0]:
+        raise ValueError(
+            f"refusing the git transport in {location!r}: transports like ext:: and "
+            "file:: run a command rather than fetching. Use https://, ssh:// or a path.")
+
+
 class GitRepoAdapter:
     name = "gitrepo"
     robots_policy = "honor"
 
     def probe(self, source: Source) -> ProbeResult:
+        try:
+            check_transport(source.location)
+        except ValueError:
+            return ProbeResult(adapter=self.name, score=0.0)
         try:
             proc = subprocess.run(["git", "ls-remote", source.location],
                                   capture_output=True, timeout=30)
@@ -39,6 +59,7 @@ class GitRepoAdapter:
         return ProbeResult(adapter=self.name, score=0.9 if proc.returncode == 0 else 0.0)
 
     def ingest(self, source: Source, ws: Workspace) -> list[RawDoc]:
+        check_transport(source.location)
         dest = ws.raw_dir / f"{source.id}-repo"
         if dest.exists():
             shutil.rmtree(dest)

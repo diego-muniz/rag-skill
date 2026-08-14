@@ -127,3 +127,45 @@ def test_rate_limit_backoff_honours_retry_after():
         assert session._backoff(None, 0) == session.retry_base
     finally:
         session.close()
+
+
+def test_private_addresses_are_recognised():
+    from rag_skill.net import is_private_url
+
+    assert is_private_url("http://169.254.169.254/latest/meta-data/")  # cloud metadata
+    assert is_private_url("http://127.0.0.1:8080/openapi.json")
+    assert is_private_url("http://localhost/spec.json")
+    assert not is_private_url("https://example.com/openapi.json")
+    assert not is_private_url("not a url")
+
+
+def test_discovery_refuses_a_private_spec_url_from_a_public_page(tmp_path):
+    """A page we do not control must not redirect the fetch inward."""
+    from rag_skill.adapters.openapi_discovery import _Probe
+    from rag_skill.net import FetchSession
+
+    session = FetchSession(cache_dir=tmp_path)
+    try:
+        probe = _Probe(session, "https://example.com/docs")
+        assert probe.allow_private is False
+        assert probe.body("http://169.254.169.254/latest/meta-data/") is None
+        assert probe.blocked_private == ["http://169.254.169.254/latest/meta-data/"]
+
+        # Documenting an internal API is a legitimate use: a private seed allows it.
+        internal = _Probe(session, "http://127.0.0.1:8000/docs")
+        assert internal.allow_private is True
+    finally:
+        session.close()
+
+
+def test_git_transports_that_execute_a_command_are_refused():
+    import pytest
+
+    from rag_skill.adapters.gitrepo import check_transport
+
+    for evil in ("ext::sh -c id", "file::/tmp/repo"):
+        with pytest.raises(ValueError, match="git transport"):
+            check_transport(evil)
+    for ok in ("https://github.com/a/b", "ssh://git@github.com/a/b",
+               "git@github.com:a/b.git", "/local/path/repo"):
+        check_transport(ok)

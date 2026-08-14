@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from rag_skill.adapters.openapi import _count_operations, _parse_spec
 from rag_skill.known_specs import known_catalog_for, known_specs_for
-from rag_skill.net import FetchBlockedError, FetchSession
+from rag_skill.net import FetchBlockedError, FetchSession, is_private_url
 from rag_skill.specfind import (
     API_CATALOG_PATHS,
     candidate_paths,
@@ -64,8 +64,13 @@ def _candidate_from_spec(url: str, spec: dict, origin: str,
 class _Probe:
     """Fetch-and-parse helper that never asks for the same URL twice."""
 
-    def __init__(self, session: FetchSession) -> None:
+    def __init__(self, session: FetchSession, seed_url: str = "") -> None:
         self.session = session
+        # A seed that is itself internal means the operator is documenting an
+        # internal API, so private addresses are expected. A public seed naming a
+        # private one is a page we do not control redirecting us inward.
+        self.allow_private = is_private_url(seed_url) if seed_url else True
+        self.blocked_private: list[str] = []
         self.seen: set[str] = set()
         self.out: list[SpecCandidate] = []
         self.unreachable: set[str] = set()
@@ -74,6 +79,10 @@ class _Probe:
     def body(self, url: str, robots_exempt: bool = False) -> str | None:
         if url in self._bodies:
             return self._bodies[url]
+        if not self.allow_private and is_private_url(url):
+            self.blocked_private.append(url)
+            self._bodies[url] = None  # type: ignore[assignment]
+            return None
         try:
             resp = self.session.get(url, robots_exempt=robots_exempt)
         except FetchBlockedError:
@@ -122,7 +131,7 @@ def discover_specs(seed_url: str, session: FetchSession, seed_html: str = "",
     Sources are tried cheapest-first and all of them contribute, so a site that
     publishes several specs (one per product) yields several candidates.
     """
-    probe = _Probe(session)
+    probe = _Probe(session, seed_url)
     notes = notes if notes is not None else []
 
     # 1. Explicit user/caller input (--spec, llms.txt spec links) — highest trust.
@@ -196,6 +205,9 @@ def discover_specs(seed_url: str, session: FetchSession, seed_html: str = "",
                 probe.try_spec(url, "js-bundle")
             if probe.out:
                 break
+
+    for url in dict.fromkeys(probe.blocked_private):
+        notes.append(f"refused to follow a spec URL pointing at a private address: {url}")
 
     # 9. Specs seen flying past as XHR while the browser rendered the page.
     for i, blob in enumerate(xhr_json or []):
