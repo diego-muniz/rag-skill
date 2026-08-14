@@ -1,0 +1,263 @@
+<title>rag-skill — como funciona</title>
+<style>
+  :root{
+    --ink:#12161c; --ink-2:#3d4757; --ink-3:#6b7789;
+    --paper:#f6f7f5; --paper-2:#eceee9; --rule:#d6dad2;
+    --accent:#1f6a5c; --accent-soft:#dceae5;
+    --warn:#9a6510; --warn-soft:#f2e7d2;
+    --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){
+    :root{--ink:#e8ebe6; --ink-2:#aab3c0; --ink-3:#7d8794;
+      --paper:#0e1116; --paper-2:#161b22; --rule:#28303a;
+      --accent:#5fc3ad; --accent-soft:#132a26;
+      --warn:#d9a441; --warn-soft:#2a2113;}
+  }
+  :root[data-theme="dark"]{--ink:#e8ebe6; --ink-2:#aab3c0; --ink-3:#7d8794;
+    --paper:#0e1116; --paper-2:#161b22; --rule:#28303a;
+    --accent:#5fc3ad; --accent-soft:#132a26; --warn:#d9a441; --warn-soft:#2a2113;}
+  :root[data-theme="light"]{--ink:#12161c; --ink-2:#3d4757; --ink-3:#6b7789;
+    --paper:#f6f7f5; --paper-2:#eceee9; --rule:#d6dad2;
+    --accent:#1f6a5c; --accent-soft:#dceae5; --warn:#9a6510; --warn-soft:#f2e7d2;}
+
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+    line-height:1.6;-webkit-font-smoothing:antialiased}
+  .deck{scroll-snap-type:y mandatory;overflow-y:auto;height:100vh}
+  .slide{scroll-snap-align:start;min-height:100vh;display:flex;flex-direction:column;
+    justify-content:center;padding:clamp(2rem,6vw,5.5rem);gap:1.5rem;
+    border-bottom:1px solid var(--rule);position:relative}
+  .num{position:absolute;top:clamp(1.2rem,3vw,2.2rem);right:clamp(1.2rem,3vw,2.2rem);
+    font-family:var(--mono);font-size:.72rem;color:var(--ink-3);letter-spacing:.08em}
+  .eyebrow{font-family:var(--mono);font-size:.7rem;letter-spacing:.16em;
+    text-transform:uppercase;color:var(--accent)}
+  h1{font-family:var(--serif);font-size:clamp(2.4rem,6.5vw,4.4rem);line-height:1.05;
+    margin:0;text-wrap:balance;font-weight:600;letter-spacing:-.02em}
+  h2{font-family:var(--serif);font-size:clamp(1.7rem,4vw,2.7rem);line-height:1.15;
+    margin:0;text-wrap:balance;font-weight:600;letter-spacing:-.015em}
+  p{margin:0;max-width:64ch;color:var(--ink-2);font-size:clamp(1rem,1.6vw,1.12rem)}
+  .lead{font-size:clamp(1.1rem,2vw,1.35rem);color:var(--ink)}
+  code,kbd{font-family:var(--mono);font-size:.87em}
+  .wrap{max-width:1120px;width:100%;margin-inline:auto;display:flex;
+    flex-direction:column;gap:1.5rem}
+
+  .flow{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(190px,1fr))}
+  .step{background:var(--paper-2);border:1px solid var(--rule);border-radius:3px;
+    padding:1.1rem 1.2rem;display:flex;flex-direction:column;gap:.4rem}
+  .step b{font-family:var(--mono);font-size:.74rem;letter-spacing:.1em;
+    text-transform:uppercase;color:var(--accent);font-weight:600}
+  .step span{font-size:.94rem;color:var(--ink-2)}
+
+  ol.paths{margin:0;padding:0;list-style:none;counter-reset:p;
+    display:grid;gap:.4rem;grid-template-columns:repeat(auto-fit,minmax(310px,1fr))}
+  ol.paths li{counter-increment:p;display:flex;gap:.8rem;align-items:baseline;
+    padding:.55rem .7rem;border-bottom:1px solid var(--rule);font-size:.96rem;
+    color:var(--ink-2)}
+  ol.paths li::before{content:counter(p,decimal-leading-zero);font-family:var(--mono);
+    font-size:.72rem;color:var(--accent);flex:none}
+
+  .tablewrap{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-size:.94rem;min-width:520px}
+  th,td{text-align:left;padding:.62rem .8rem;border-bottom:1px solid var(--rule);
+    vertical-align:top}
+  th{font-family:var(--mono);font-size:.7rem;letter-spacing:.11em;text-transform:uppercase;
+    color:var(--ink-3);font-weight:600}
+  td:first-child{color:var(--ink);font-weight:500;white-space:nowrap}
+  .yes{color:var(--accent);font-weight:600}
+  .cond{color:var(--warn)}
+  .tn{font-variant-numeric:tabular-nums}
+
+  pre{background:var(--paper-2);border:1px solid var(--rule);border-left:2px solid var(--accent);
+    padding:1rem 1.15rem;overflow-x:auto;margin:0;border-radius:2px;
+    font-family:var(--mono);font-size:.84rem;line-height:1.65;color:var(--ink-2)}
+  pre b{color:var(--ink);font-weight:600}
+  .m{color:var(--accent);font-weight:600}
+
+  .stats{display:grid;gap:1px;background:var(--rule);border:1px solid var(--rule);
+    grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+  .stat{background:var(--paper);padding:1.2rem 1.1rem;display:flex;flex-direction:column;gap:.15rem}
+  .stat .v{font-family:var(--serif);font-size:clamp(1.9rem,4vw,2.7rem);line-height:1;
+    font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+  .stat .k{font-family:var(--mono);font-size:.68rem;letter-spacing:.1em;
+    text-transform:uppercase;color:var(--ink-3)}
+
+  .cols{display:grid;gap:1.6rem;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+  .note{border-left:2px solid var(--warn);background:var(--warn-soft);padding:.85rem 1.1rem;
+    font-size:.94rem;color:var(--ink-2);border-radius:2px}
+  ul.plain{margin:0;padding-left:1.1rem;color:var(--ink-2);display:grid;gap:.45rem;
+    font-size:.96rem}
+  .bar{position:fixed;top:0;left:0;height:2px;background:var(--accent);width:0;z-index:9}
+  .hint{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:9;
+    font-family:var(--mono);font-size:.66rem;letter-spacing:.1em;color:var(--ink-3);
+    background:var(--paper);padding:.3rem .7rem;border:1px solid var(--rule);border-radius:99px}
+  @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+</style>
+
+<div class="bar" id="bar"></div>
+<div class="hint">↓ / espaço para avançar</div>
+
+<main class="deck" id="deck">
+
+  <section class="slide"><span class="num">01</span><div class="wrap">
+    <span class="eyebrow">Documentação → Agent Skill</span>
+    <h1>rag-skill</h1>
+    <p class="lead">Transforma a documentação de uma API — site, spec OpenAPI, PDF, repositório — numa <b>pasta que o Copilot e o Claude Code carregam sozinhos</b>, com cada documento carregando o link canônico da fonte.</p>
+    <pre>$ uv run rag-skill <b>https://docs.stripe.com/api</b>
+[detect] platform=- specs=1 content=llmstxt (457 pages)
+normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
+✓ skill pronta: skills/more-us-stripe</pre>
+  </div></section>
+
+  <section class="slide"><span class="num">02</span><div class="wrap">
+    <span class="eyebrow">O problema</span>
+    <h2>Apontar um agente para uma URL não funciona</h2>
+    <div class="cols">
+      <p>Ou ele chuta pela memória de treino — e inventa endpoints que não existem — ou queima contexto rebaixando páginas a cada pergunta.</p>
+      <p>Uma skill vira um corpus local, indexado e com atribuição de fonte, carregado sob demanda. Cada arquivo traz o <code>sourceUrl</code> no front matter: o agente cita link real, não link inventado.</p>
+    </div>
+  </div></section>
+
+  <section class="slide"><span class="num">03</span><div class="wrap">
+    <span class="eyebrow">O pipeline</span>
+    <h2>Quatro estágios</h2>
+    <div class="flow">
+      <div class="step"><b>1 · Detect</b><span>Identifica a plataforma, procura a spec, escolhe entre <code>llms.txt</code> e crawl.</span></div>
+      <div class="step"><b>2 · Ingest</b><span>Baixa com cache em disco, respeitando <code>robots.txt</code> e limites de taxa.</span></div>
+      <div class="step"><b>3 · Normalize</b><span>Tudo vira endpoint, guide ou concept — com método, caminho e hash.</span></div>
+      <div class="step"><b>4 · Emit</b><span>Escreve markdown por módulo, o índice, o lockfile, e valida.</span></div>
+    </div>
+    <p>O <code>ragskill.lock.json</code> guarda fonte e hash de cada documento, então <code>rag-skill update</code> reconstrói só o que mudou — e preserva o que você editou à mão.</p>
+  </div></section>
+
+  <section class="slide"><span class="num">04</span><div class="wrap">
+    <span class="eyebrow">Estágio 1 · o núcleo</span>
+    <h2>Onde a spec se esconde</h2>
+    <p>Quase todo fornecedor renderiza a referência a partir de um OpenAPI. Quase nenhum o serve em <code>/openapi.json</code>. A busca vai do mais barato ao mais caro:</p>
+    <ol class="paths">
+      <li><code>--spec</code>, e specs linkadas no <code>llms.txt</code></li>
+      <li>O que a página anuncia: Redoc, Scalar, Swagger&nbsp;UI</li>
+      <li>Config da plataforma: <code>docs.json</code>, <code>mint.json</code></li>
+      <li>Caminhos convencionais, também sob o caminho da URL</li>
+      <li>Spec embutida na página (<code>__NEXT_DATA__</code>)</li>
+      <li>Catálogo de specs — RFC&nbsp;9727 e proprietários</li>
+      <li>Localização registrada, verificada uma a uma</li>
+      <li>Os bundles JS da própria página</li>
+    </ol>
+    <p>Várias specs de APIs <em>diferentes</em> são todas mantidas; várias versões da <em>mesma</em> colapsam para a mais nova.</p>
+  </div></section>
+
+  <section class="slide"><span class="num">05</span><div class="wrap">
+    <span class="eyebrow">Estágio 3 · quando não há spec</span>
+    <h2>A evidência é pesada, não casada</h2>
+    <p>As páginas ainda declaram a operação. Mas as mesmas formas aparecem em tutoriais que só <em>chamam</em> a API — então cada tipo de evidência vale conforme o quanto se sustenta sozinho.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Evidência</th><th>Exemplo</th><th>Vale sozinha</th></tr></thead>
+      <tbody>
+        <tr><td>Título</td><td><code><span class="m">## POST</span> /v2/payments</code></td><td class="yes">sim</td></tr>
+        <tr><td>Abertura da página</td><td><code>**<span class="m">POST</span> /v1/conta-simplificada**</code></td><td class="yes">sim</td></tr>
+        <tr><td>Request line em fence</td><td><code><span class="m">GET</span> /me/messages</code></td><td class="yes">sim</td></tr>
+        <tr><td>Verbo e depois URL</td><td><code><span class="m">POST</span> → `https://api…/v13/deployments`</code></td><td class="cond">em seção de referência</td></tr>
+        <tr><td>Célula de tabela</td><td><code>`<span class="m">POST</span> /v3/smtp/email`</code></td><td class="cond">em seção de referência</td></tr>
+        <tr><td>Exemplo cURL</td><td><code>curl <span class="m">-X GET</span> …</code></td><td class="cond">se os exemplos concordarem</td></tr>
+      </tbody>
+    </table></div>
+    <p>Tudo isso é parsing determinístico — <b>nenhum modelo envolvido</b> na extração.</p>
+  </div></section>
+
+  <section class="slide"><span class="num">06</span><div class="wrap">
+    <span class="eyebrow">O caso difícil</span>
+    <h2>Uma página, muitas operações</h2>
+    <div class="cols">
+      <div style="display:grid;gap:1rem">
+        <p>O Stark Bank documenta <b>143 operações numa página só</b>. Tratar isso como um guide perde todas; chamar de um endpoint é pior.</p>
+        <p>Cada seção que <em>abre declarando</em> uma operação vira seu próprio documento, com o título da seção. Um tutorial cujos passos mostram requisições não é dividido.</p>
+      </div>
+      <pre>### Create a Workspace
+`<span class="m">POST</span> /v2/workspace`      → doc 1
+
+### List Workspaces
+`<span class="m">GET</span> /v2/workspace`       → doc 2
+
+### Get a Workspace
+`<span class="m">GET</span> /v2/workspace/:id`   → doc 3</pre>
+    </div>
+  </div></section>
+
+  <section class="slide"><span class="num">07</span><div class="wrap">
+    <span class="eyebrow">O que sai</span>
+    <h2>A estrutura da skill</h2>
+    <pre><b>more-us-stripe/</b>
+├── SKILL.md            <span class="m">←</span> o que o agente lê primeiro
+├── INDEX.md               tudo, plano, com links de origem
+├── ragskill.lock.json     fontes + hashes, usado pelo update
+└── <b>payments/</b>
+    ├── README.md          endpoints por tag + guias
+    ├── POST-v1-charges.md
+    └── guides/</pre>
+    <p>Cada documento carrega <code>method</code>, <code>path</code>, <code>sourceUrl</code> e <code>contentHash</code> no front matter — o que permite ao agente grepar por operação e citar a origem exata.</p>
+  </div></section>
+
+  <section class="slide"><span class="num">08</span><div class="wrap">
+    <span class="eyebrow">Uso</span>
+    <h2>Comandos</h2>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Comando</th><th>O que faz</th></tr></thead>
+      <tbody>
+        <tr><td><code>rag-skill &lt;url&gt;</code></td><td>Deriva o nome, constrói, valida e instala</td></tr>
+        <tr><td><code>detect &lt;url&gt;</code></td><td>Só o plano: plataforma, cada spec e por qual caminho</td></tr>
+        <tr><td><code>build &lt;url&gt;</code></td><td>Controle total: <code>--spec</code>, <code>--api-version</code>, <code>--max-pages</code>, <code>--browser</code></td></tr>
+        <tr><td><code>update &lt;dir&gt;</code></td><td>Reconstrói do lockfile, preservando edições à mão</td></tr>
+        <tr><td><code>validate &lt;dir&gt;</code></td><td>Checa a skill contra as regras estruturais</td></tr>
+      </tbody>
+    </table></div>
+  </div></section>
+
+  <section class="slide"><span class="num">09</span><div class="wrap">
+    <span class="eyebrow">Como foi medido</span>
+    <h2>623 documentações, três rodadas</h2>
+    <div class="stats">
+      <div class="stat"><span class="v tn">623</span><span class="k">URLs distintas</span></div>
+      <div class="stat"><span class="v tn">362</span><span class="k">builds executados</span></div>
+      <div class="stat"><span class="v tn">297</span><span class="k">testes</span></div>
+      <div class="stat"><span class="v tn">0</span><span class="k">crashes em 377 sites</span></div>
+    </div>
+    <p>Cada rodada expôs defeitos que nenhum teste unitário pegava: o resolvedor de <code>$ref</code> que travava indefinidamente na spec da Stripe, uma URL de docs mandada para <code>git clone</code>, cURL com flags antes da URL, e um nome de arquivo acima de 255 bytes abortando o build no meio.</p>
+    <div class="note"><b>Retorno decrescente:</b> a primeira rodada rendeu 15 correções; a segunda, 7; a terceira, 4 — e essas já eram refinamentos de precisão, não lacunas estruturais.</div>
+  </div></section>
+
+  <section class="slide"><span class="num">10</span><div class="wrap">
+    <span class="eyebrow">Honestidade sobre limites</span>
+    <h2>O que ainda não resolve</h2>
+    <ul class="plain">
+      <li><b>SPAs que renderizam a referência por JavaScript.</b> Nenhuma heurística estática alcança — precisa de <code>--browser on</code> com Playwright. É o gargalo com mais peso hoje.</li>
+      <li><b>APIs GraphQL.</b> O modelo é método + caminho; Linear, Monday e Railway não se encaixam nele.</li>
+      <li><b>Specs em repositório sem link.</b> Quando o fornecedor guarda o OpenAPI no GitHub e não o referencia na doc, só um registro curado ou <code>--spec</code> alcança.</li>
+      <li><b>Auditoria de segurança parcial.</b> SSRF, transporte git executável e um CVE em dependência foram corrigidos; ReDoS e varredura de segredos seguem pendentes.</li>
+    </ul>
+    <p>A skill gerada é uma cópia da documentação de outra pessoa. <code>skills/</code> fica no <code>.gitignore</code> de propósito — gerar é local, publicar é decisão sua.</p>
+  </div></section>
+
+</main>
+
+<script>
+  const deck = document.getElementById('deck'), bar = document.getElementById('bar');
+  const slides = [...document.querySelectorAll('.slide')];
+  deck.addEventListener('scroll', () => {
+    const max = deck.scrollHeight - deck.clientHeight;
+    bar.style.width = (max > 0 ? deck.scrollTop / max * 100 : 0) + '%';
+  }, {passive:true});
+  const go = d => {
+    const i = Math.round(deck.scrollTop / window.innerHeight);
+    const t = Math.min(Math.max(i + d, 0), slides.length - 1);
+    slides[t].scrollIntoView({behavior:'smooth'});
+  };
+  addEventListener('keydown', e => {
+    if (['ArrowDown','PageDown',' '].includes(e.key)) { e.preventDefault(); go(1); }
+    if (['ArrowUp','PageUp'].includes(e.key)) { e.preventDefault(); go(-1); }
+    if (e.key === 'Home') { e.preventDefault(); slides[0].scrollIntoView({behavior:'smooth'}); }
+    if (e.key === 'End') { e.preventDefault(); slides.at(-1).scrollIntoView({behavior:'smooth'}); }
+  });
+</script>
