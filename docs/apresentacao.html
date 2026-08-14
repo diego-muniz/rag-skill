@@ -113,11 +113,18 @@ normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
-    <span class="eyebrow">O problema</span>
-    <h2>Apontar um agente para uma URL não funciona</h2>
+    <span class="eyebrow">Por que</span>
+    <h2>Acelerar a entrega, ancorada no contrato oficial</h2>
+    <p class="lead">O objetivo não é ler documentação mais rápido. É encurtar o caminho entre a doc oficial de uma API e o código que a integra.</p>
+    <div class="flow">
+      <div class="step"><b>Doc oficial</b><span>A fonte de verdade do fornecedor — spec, referência, guias.</span></div>
+      <div class="step"><b>Skill</b><span>O contrato virado corpus local, indexado por método e caminho.</span></div>
+      <div class="step"><b>De / para</b><span>Duas APIs viradas skill: o agente casa campo a campo entre elas.</span></div>
+      <div class="step"><b>Spec de implementação</b><span>O que construir, com cada decisão apontando para a linha da doc que a sustenta.</span></div>
+    </div>
     <div class="cols">
-      <p>Ou ele chuta pela memória de treino — e inventa endpoints que não existem — ou queima contexto rebaixando páginas a cada pergunta.</p>
-      <p>Uma skill vira um corpus local, indexado e com atribuição de fonte, carregado sob demanda. Cada arquivo traz o <code>sourceUrl</code> no front matter: o agente cita link real, não link inventado.</p>
+      <p><b>O de/para é o ganho maior.</b> Migrar de um provedor para outro, ou expor uma API própria sobre a de um parceiro, é trabalho de casar campos entre dois contratos. Com as duas documentações viradas skill, isso deixa de ser leitura manual lado a lado.</p>
+      <p><b>E a spec sai rastreável.</b> Cada documento carrega o <code>sourceUrl</code> canônico no front matter — então a especificação gerada cita a doc real, e dá para conferir. É o que separa uma spec confiável de uma bem escrita.</p>
     </div>
   </div></section>
 
