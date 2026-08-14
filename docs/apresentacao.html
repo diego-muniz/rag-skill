@@ -37,8 +37,8 @@
     margin:0;text-wrap:balance;font-weight:600;letter-spacing:-.02em}
   h2{font-family:var(--serif);font-size:clamp(1.7rem,4vw,2.7rem);line-height:1.15;
     margin:0;text-wrap:balance;font-weight:600;letter-spacing:-.015em}
-  p{margin:0;max-width:64ch;color:var(--ink-2);font-size:clamp(1rem,1.6vw,1.12rem)}
-  .lead{font-size:clamp(1.1rem,2vw,1.35rem);color:var(--ink)}
+  p{margin:0;max-width:60ch;color:var(--ink-2);font-size:clamp(1.05rem,1.8vw,1.3rem)}
+  .lead{font-size:clamp(1.25rem,2.6vw,1.75rem);color:var(--ink);max-width:26ch}
   code,kbd{font-family:var(--mono);font-size:.87em}
   .wrap{max-width:1120px;width:100%;margin-inline:auto;display:flex;
     flex-direction:column;gap:1.5rem}
@@ -48,7 +48,7 @@
     padding:1.1rem 1.2rem;display:flex;flex-direction:column;gap:.4rem}
   .step b{font-family:var(--mono);font-size:.74rem;letter-spacing:.1em;
     text-transform:uppercase;color:var(--accent);font-weight:600}
-  .step span{font-size:.94rem;color:var(--ink-2)}
+  .step span{font-size:clamp(.92rem,1.4vw,1.05rem);color:var(--ink-2)}
 
   ol.paths{margin:0;padding:0;list-style:none;counter-reset:p;
     display:grid;gap:.4rem;grid-template-columns:repeat(auto-fit,minmax(310px,1fr))}
@@ -59,7 +59,7 @@
     font-size:.72rem;color:var(--accent);flex:none}
 
   .tablewrap{overflow-x:auto}
-  table{border-collapse:collapse;width:100%;font-size:.94rem;min-width:520px}
+  table{border-collapse:collapse;width:100%;font-size:clamp(.95rem,1.5vw,1.1rem);min-width:520px}
   th,td{text-align:left;padding:.62rem .8rem;border-bottom:1px solid var(--rule);
     vertical-align:top}
   th{font-family:var(--mono);font-size:.7rem;letter-spacing:.11em;text-transform:uppercase;
@@ -71,7 +71,7 @@
 
   pre{background:var(--paper-2);border:1px solid var(--rule);border-left:2px solid var(--accent);
     padding:1rem 1.15rem;overflow-x:auto;margin:0;border-radius:2px;
-    font-family:var(--mono);font-size:.84rem;line-height:1.65;color:var(--ink-2)}
+    font-family:var(--mono);font-size:clamp(.85rem,1.35vw,1.02rem);line-height:1.7;color:var(--ink-2)}
   pre b{color:var(--ink);font-weight:600}
   pre .c{color:var(--ink-3)}
   .m{color:var(--accent);font-weight:600}
@@ -87,8 +87,8 @@
   .cols{display:grid;gap:1.6rem;grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
   .note{border-left:2px solid var(--warn);background:var(--warn-soft);padding:.85rem 1.1rem;
     font-size:.94rem;color:var(--ink-2);border-radius:2px}
-  ul.plain{margin:0;padding-left:1.1rem;color:var(--ink-2);display:grid;gap:.45rem;
-    font-size:.96rem}
+  ul.plain{margin:0;padding-left:1.1rem;color:var(--ink-2);display:grid;gap:.7rem;
+    font-size:clamp(1rem,1.6vw,1.22rem);max-width:58ch}
   .bar{position:fixed;top:0;left:0;height:2px;background:var(--accent);width:0;z-index:9}
   .hint{position:fixed;bottom:1rem;left:50%;transform:translateX(-50%);z-index:9;
     font-family:var(--mono);font-size:.66rem;letter-spacing:.1em;color:var(--ink-3);
@@ -101,197 +101,173 @@
 <div class="hint">↓ / espaço para avançar</div>
 
 <main class="deck" id="deck">
-
   <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Documentação → Agent Skill</span>
     <h1>rag-skill</h1>
-    <p class="lead">Transforma a documentação de uma API — site, spec OpenAPI, PDF, repositório — numa <b>pasta que o Copilot e o Claude Code carregam sozinhos</b>, com cada documento carregando o link canônico da fonte.</p>
-    <pre>$ uv run rag-skill <b>https://docs.stripe.com/api</b>
-[detect] platform=- specs=1 content=llmstxt (457 pages)
-normalized: <b>611 endpoints</b>, 373 guides, 0 concepts
-✓ skill pronta: skills/more-us-stripe</pre>
+    <p class="lead">A documentação de uma API vira uma pasta que o Copilot e o Claude carregam sozinhos.</p>
+    <pre>$ rag-skill <b>https://docs.stripe.com/api</b>
+normalized: <b>611 endpoints</b>, 373 guides
+✓ skills/more-us-stripe</pre>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Por que</span>
     <h2>Acelerar a entrega e encurtar a curva de aprendizado</h2>
-    <p class="lead">O tempo não vai embora lendo a documentação inteira — vai em procurar dentro dela. Qual endpoint faz aquilo, qual o nome exato do campo, o que muda entre as versões. É esse vaivém que a skill encurta.</p>
+    <p class="lead">O tempo não vai lendo a doc. Vai procurando dentro dela.</p>
     <div class="flow">
-      <div class="step"><b>Doc oficial</b><span>A fonte de verdade do fornecedor — spec, referência, guias.</span></div>
-      <div class="step"><b>Skill</b><span>O contrato virado corpus local, indexado por método e caminho.</span></div>
-      <div class="step"><b>De / para</b><span>Duas APIs viradas skill: o agente casa campo a campo entre elas.</span></div>
-      <div class="step"><b>Spec de implementação</b><span>O rascunho do que construir, com cada ponto apontando para a doc que o sustenta.</span></div>
-    </div>
-    <div class="cols">
-      <p><b>Menos alternância de contexto.</b> A pergunta é feita onde o código está, em vez de alternar para o site do fornecedor, procurar e voltar. A resposta vem com o link da página oficial ao lado, então dá para conferir sem sair do lugar — o que importa mais para quem ainda não conhece a API.</p>
-      <p><b>O de/para fica assistido.</b> Casar campos entre dois contratos continua exigindo julgamento — nomes iguais nem sempre significam a mesma coisa. Mas com as duas documentações viradas skill, para de exigir ler as duas lado a lado, e a spec que sai cita a doc real porque cada documento carrega seu <code>sourceUrl</code>.</p>
+      <div class="step"><b>Doc oficial</b><span>A fonte do fornecedor</span></div>
+      <div class="step"><b>Skill</b><span>Corpus local, indexado</span></div>
+      <div class="step"><b>De / para</b><span>Duas APIs, campo a campo</span></div>
+      <div class="step"><b>Spec</b><span>Rascunho rastreável</span></div>
     </div>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Como usar</span>
-    <h2>Do zero à skill em três comandos</h2>
-    <div class="cols">
-      <pre><span class="c"># 1 · instalar como comando global</span>
-git clone …/rag-skill && cd rag-skill
+    <h2>Três comandos</h2>
+    <pre><span class="c"># instalar</span>
 uv tool install --editable .
 
-<span class="c"># 2 · ver o plano, sem construir nada</span>
+<span class="c"># ver o plano, sem baixar nada</span>
 rag-skill <b>detect</b> https://docs.stripe.com/api
 
-<span class="c"># 3 · construir e instalar</span>
+<span class="c"># construir e instalar</span>
 rag-skill https://docs.stripe.com/api</pre>
-      <div style="display:grid;gap:.9rem">
-        <p>O <code>detect</code> é o passo que economiza tempo: mostra a plataforma, cada spec encontrada e <em>por qual caminho</em>, antes de baixar nada.</p>
-        <p>O build escreve em <code>./skills/&lt;nome&gt;/</code> e copia para <code>~/.copilot/skills/</code> e <code>~/.claude/skills/</code>. A partir daí o agente carrega sozinho quando você perguntar sobre aquela API.</p>
-      </div>
-    </div>
     <pre><span class="c"># quando o padrão não basta</span>
-rag-skill build &lt;url&gt; --name minha-api \
-  <b>--spec</b> https://…/openapi.json   <span class="c">← a spec que a doc não linka</span>
-  <b>--max-pages</b> 300                 <span class="c">← teto de páginas num site grande</span>
-  <b>--browser</b> on                    <span class="c">← renderiza SPA com Playwright</span>
-  <b>--api-version</b> v2                <span class="c">← escolhe entre versões</span></pre>
+--spec &lt;url&gt;      <span class="c">a spec que a doc não linka</span>
+--max-pages 300   <span class="c">teto num site grande</span>
+--browser on      <span class="c">renderiza SPA</span>
+--api-version v2  <span class="c">escolhe a versão</span></pre>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">O pipeline</span>
     <h2>Quatro estágios</h2>
     <div class="flow">
-      <div class="step"><b>1 · Detect</b><span>Identifica a plataforma, procura a spec, escolhe entre <code>llms.txt</code> e crawl.</span></div>
-      <div class="step"><b>2 · Ingest</b><span>Baixa com cache em disco, respeitando <code>robots.txt</code> e limites de taxa.</span></div>
-      <div class="step"><b>3 · Normalize</b><span>Tudo vira endpoint, guide ou concept — com método, caminho e hash.</span></div>
-      <div class="step"><b>4 · Emit</b><span>Escreve markdown por módulo, o índice, o lockfile, e valida.</span></div>
+      <div class="step"><b>1 · Detect</b><span>Acha a spec, escolhe a rota</span></div>
+      <div class="step"><b>2 · Ingest</b><span>Baixa com cache e robots.txt</span></div>
+      <div class="step"><b>3 · Normalize</b><span>Endpoint, guide ou concept</span></div>
+      <div class="step"><b>4 · Emit</b><span>Markdown, índice, lockfile</span></div>
     </div>
-    <p>O <code>ragskill.lock.json</code> guarda fonte e hash de cada documento, então <code>rag-skill update</code> reconstrói só o que mudou — e preserva o que você editou à mão.</p>
+    <p>O lockfile guarda fonte e hash — <code>update</code> reconstrói só o que mudou.</p>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
-    <span class="eyebrow">Por trás · o que decide o resultado</span>
-    <h2>Seis rotas para montar a mesma skill</h2>
-    <p>A ferramenta não tem um caminho único. Ela descobre qual material a documentação oferece e escolhe a rota mais rica disponível — combinando mais de uma quando faz sentido.</p>
+    <span class="eyebrow">Por trás</span>
+    <h2>Seis rotas para a mesma skill</h2>
     <div class="tablewrap"><table>
-      <thead><tr><th>Rota</th><th>Escolhida quando</th><th>O que produz</th></tr></thead>
+      <thead><tr><th>Rota</th><th>Quando</th><th>O que produz</th></tr></thead>
       <tbody>
-        <tr><td>OpenAPI</td><td>uma spec é encontrada por qualquer dos 8 caminhos</td><td class="yes">endpoint completo: parâmetros, body, respostas, erros, cURL</td></tr>
-        <tr><td>ReadMe.io</td><td>a página traz a spec embutida no próprio HTML</td><td class="yes">endpoint estruturado <em>+</em> as regras de negócio da prosa</td></tr>
-        <tr><td>llms.txt</td><td>o site publica o índice em markdown</td><td>markdown limpo, sem scraping — e specs linkadas ali</td></tr>
-        <tr><td>Crawl</td><td>há sitemap, ou links a seguir</td><td>HTML → markdown, com extração de método e caminho</td></tr>
-        <tr><td>Browser</td><td><code>--browser on</code> numa SPA</td><td>Playwright renderiza antes de extrair</td></tr>
-        <tr><td>Local</td><td>PDF, repositório git ou pasta</td><td>docling/pdfplumber, ou globs via <code>--include</code></td></tr>
+        <tr><td>OpenAPI</td><td>a spec é encontrada</td><td class="yes">endpoint completo, com schemas</td></tr>
+        <tr><td>ReadMe.io</td><td>spec embutida na página</td><td class="yes">estruturado + regras da prosa</td></tr>
+        <tr><td>llms.txt</td><td>o site publica o índice</td><td>markdown limpo, sem scraping</td></tr>
+        <tr><td>Crawl</td><td>há sitemap ou links</td><td>HTML → markdown</td></tr>
+        <tr><td>Browser</td><td>SPA, com <code>--browser on</code></td><td>Playwright renderiza antes</td></tr>
+        <tr><td>Local</td><td>PDF, repo git, pasta</td><td>docling, pdfplumber, globs</td></tr>
       </tbody>
     </table></div>
-    <div class="note"><b>As rotas se somam.</b> Na Stripe, a spec dá 589 endpoints estruturados e o <code>llms.txt</code> dá 373 guias — e os endpoints que apareceriam duas vezes são deduplicados por <code>operationId</code>.</div>
+    <div class="note"><b>As rotas se somam.</b> Stripe: 589 endpoints da spec + 373 guias do llms.txt, deduplicados.</div>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
-    <span class="eyebrow">Estágio 1 · o núcleo</span>
+    <span class="eyebrow">Estágio 1</span>
     <h2>Onde a spec se esconde</h2>
-    <p>Quase todo fornecedor renderiza a referência a partir de um OpenAPI. Quase nenhum o serve em <code>/openapi.json</code>. A busca vai do mais barato ao mais caro:</p>
+    <p>Quase ninguém a serve em <code>/openapi.json</code>. Do mais barato ao mais caro:</p>
     <ol class="paths">
-      <li><code>--spec</code>, e specs linkadas no <code>llms.txt</code></li>
-      <li>O que a página anuncia: Redoc, Scalar, Swagger&nbsp;UI</li>
-      <li>Config da plataforma: <code>docs.json</code>, <code>mint.json</code></li>
-      <li>Caminhos convencionais, também sob o caminho da URL</li>
-      <li>Spec embutida na página (<code>__NEXT_DATA__</code>)</li>
-      <li>Catálogo de specs — RFC&nbsp;9727 e proprietários</li>
-      <li>Localização registrada, verificada uma a uma</li>
-      <li>Os bundles JS da própria página</li>
+      <li><code>--spec</code>, e specs no <code>llms.txt</code></li>
+      <li>Redoc, Scalar, Swagger UI</li>
+      <li><code>docs.json</code> do Mintlify</li>
+      <li>Caminhos convencionais</li>
+      <li>Embutida na página</li>
+      <li>Catálogo de specs</li>
+      <li>Localização registrada</li>
+      <li>Bundles JS da página</li>
     </ol>
-    <p>Várias specs de APIs <em>diferentes</em> são todas mantidas; várias versões da <em>mesma</em> colapsam para a mais nova.</p>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
-    <span class="eyebrow">Estágio 3 · quando não há spec</span>
+    <span class="eyebrow">Estágio 3 · sem spec</span>
     <h2>A evidência é pesada, não casada</h2>
-    <p>As páginas ainda declaram a operação. Mas as mesmas formas aparecem em tutoriais que só <em>chamam</em> a API — então cada tipo de evidência vale conforme o quanto se sustenta sozinho.</p>
     <div class="tablewrap"><table>
       <thead><tr><th>Evidência</th><th>Exemplo</th><th>Vale sozinha</th></tr></thead>
       <tbody>
         <tr><td>Título</td><td><code><span class="m">## POST</span> /v2/payments</code></td><td class="yes">sim</td></tr>
-        <tr><td>Abertura da página</td><td><code>**<span class="m">POST</span> /v1/conta-simplificada**</code></td><td class="yes">sim</td></tr>
-        <tr><td>Request line em fence</td><td><code><span class="m">GET</span> /me/messages</code></td><td class="yes">sim</td></tr>
-        <tr><td>Verbo e depois URL</td><td><code><span class="m">POST</span> → `https://api…/v13/deployments`</code></td><td class="cond">em seção de referência</td></tr>
-        <tr><td>Célula de tabela</td><td><code>`<span class="m">POST</span> /v3/smtp/email`</code></td><td class="cond">em seção de referência</td></tr>
-        <tr><td>Exemplo cURL</td><td><code>curl <span class="m">-X GET</span> …</code></td><td class="cond">se os exemplos concordarem</td></tr>
+        <tr><td>Abertura</td><td><code>**<span class="m">POST</span> /v1/conta**</code></td><td class="yes">sim</td></tr>
+        <tr><td>Request line</td><td><code><span class="m">GET</span> /me/messages</code></td><td class="yes">sim</td></tr>
+        <tr><td>Verbo + URL</td><td><code><span class="m">POST</span> → `…/v13/deployments`</code></td><td class="cond">em referência</td></tr>
+        <tr><td>Tabela</td><td><code>`<span class="m">POST</span> /v3/smtp/email`</code></td><td class="cond">em referência</td></tr>
+        <tr><td>cURL</td><td><code>curl <span class="m">-X GET</span> …</code></td><td class="cond">se concordarem</td></tr>
       </tbody>
     </table></div>
-    <p>Tudo isso é parsing determinístico — <b>nenhum modelo envolvido</b> na extração.</p>
+    <p><b>Parsing determinístico — nenhum modelo na extração.</b></p>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">O caso difícil</span>
-    <h2>Uma página, muitas operações</h2>
+    <h2>Uma página, 143 operações</h2>
     <div class="cols">
-      <div style="display:grid;gap:1rem">
-        <p>O Stark Bank documenta <b>143 operações numa página só</b>. Tratar isso como um guide perde todas; chamar de um endpoint é pior.</p>
-        <p>Cada seção que <em>abre declarando</em> uma operação vira seu próprio documento, com o título da seção. Um tutorial cujos passos mostram requisições não é dividido.</p>
-      </div>
       <pre>### Create a Workspace
-`<span class="m">POST</span> /v2/workspace`      → doc 1
+`<span class="m">POST</span> /v2/workspace`      <span class="m">→</span> doc 1
 
 ### List Workspaces
-`<span class="m">GET</span> /v2/workspace`       → doc 2
+`<span class="m">GET</span> /v2/workspace`       <span class="m">→</span> doc 2
 
 ### Get a Workspace
-`<span class="m">GET</span> /v2/workspace/:id`   → doc 3</pre>
+`<span class="m">GET</span> /v2/workspace/:id`   <span class="m">→</span> doc 3</pre>
+      <p>Cada seção que <b>abre declarando</b> uma operação vira um documento.<br><br>Um tutorial cujos passos mostram requisições não é dividido.</p>
     </div>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">O que sai</span>
-    <h2>A estrutura da skill</h2>
+    <h2>A skill</h2>
     <pre><b>more-us-stripe/</b>
-├── SKILL.md            <span class="m">←</span> o que o agente lê primeiro
-├── INDEX.md               tudo, plano, com links de origem
-├── ragskill.lock.json     fontes + hashes, usado pelo update
+├── SKILL.md            <span class="m">←</span> o agente lê primeiro
+├── INDEX.md
+├── ragskill.lock.json
 └── <b>payments/</b>
-    ├── README.md          endpoints por tag + guias
     ├── POST-v1-charges.md
     └── guides/</pre>
-    <p>Cada documento carrega <code>method</code>, <code>path</code>, <code>sourceUrl</code> e <code>contentHash</code> no front matter — o que permite ao agente grepar por operação e citar a origem exata.</p>
+    <p>Cada documento: <code>method</code>, <code>path</code>, <code>sourceUrl</code>, <code>contentHash</code>.</p>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
-    <span class="eyebrow">Uso</span>
-    <h2>Comandos</h2>
+    <span class="eyebrow">Comandos</span>
+    <h2>O resto</h2>
     <div class="tablewrap"><table>
-      <thead><tr><th>Comando</th><th>O que faz</th></tr></thead>
       <tbody>
-        <tr><td><code>rag-skill &lt;url&gt;</code></td><td>Deriva o nome, constrói, valida e instala</td></tr>
-        <tr><td><code>detect &lt;url&gt;</code></td><td>Só o plano: plataforma, cada spec e por qual caminho</td></tr>
-        <tr><td><code>build &lt;url&gt;</code></td><td>Controle total: <code>--spec</code>, <code>--api-version</code>, <code>--max-pages</code>, <code>--browser</code></td></tr>
-        <tr><td><code>update &lt;dir&gt;</code></td><td>Reconstrói do lockfile, preservando edições à mão</td></tr>
-        <tr><td><code>validate &lt;dir&gt;</code></td><td>Checa a skill contra as regras estruturais</td></tr>
+        <tr><td><code>rag-skill &lt;url&gt;</code></td><td>Constrói e instala</td></tr>
+        <tr><td><code>detect &lt;url&gt;</code></td><td>Só o plano</td></tr>
+        <tr><td><code>build &lt;url&gt;</code></td><td>Controle total</td></tr>
+        <tr><td><code>update &lt;dir&gt;</code></td><td>Reconstrói, preserva edições</td></tr>
+        <tr><td><code>validate &lt;dir&gt;</code></td><td>Checa a estrutura</td></tr>
       </tbody>
     </table></div>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">Como foi medido</span>
-    <h2>623 documentações, três rodadas</h2>
+    <h2>623 documentações</h2>
     <div class="stats">
       <div class="stat"><span class="v tn">623</span><span class="k">URLs distintas</span></div>
-      <div class="stat"><span class="v tn">362</span><span class="k">builds executados</span></div>
+      <div class="stat"><span class="v tn">362</span><span class="k">builds</span></div>
       <div class="stat"><span class="v tn">297</span><span class="k">testes</span></div>
       <div class="stat"><span class="v tn">0</span><span class="k">crashes em 377 sites</span></div>
     </div>
-    <p>Cada rodada expôs defeitos que nenhum teste unitário pegava: o resolvedor de <code>$ref</code> que travava indefinidamente na spec da Stripe, uma URL de docs mandada para <code>git clone</code>, cURL com flags antes da URL, e um nome de arquivo acima de 255 bytes abortando o build no meio.</p>
-    <div class="note"><b>Retorno decrescente:</b> a primeira rodada rendeu 15 correções; a segunda, 7; a terceira, 4 — e essas já eram refinamentos de precisão, não lacunas estruturais.</div>
+    <div class="note"><b>Retorno decrescente:</b> 15 correções na primeira rodada, 7 na segunda, 4 na terceira.</div>
   </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
-    <span class="eyebrow">Honestidade sobre limites</span>
+    <span class="eyebrow">Limites</span>
     <h2>O que ainda não resolve</h2>
     <ul class="plain">
-      <li><b>SPAs que renderizam a referência por JavaScript.</b> Nenhuma heurística estática alcança — precisa de <code>--browser on</code> com Playwright. É o gargalo com mais peso hoje.</li>
-      <li><b>APIs GraphQL.</b> O modelo é método + caminho; Linear, Monday e Railway não se encaixam nele.</li>
-      <li><b>Specs em repositório sem link.</b> Quando o fornecedor guarda o OpenAPI no GitHub e não o referencia na doc, só um registro curado ou <code>--spec</code> alcança.</li>
-      <li><b>Auditoria de segurança parcial.</b> SSRF, transporte git executável e um CVE em dependência foram corrigidos; ReDoS e varredura de segredos seguem pendentes.</li>
+      <li><b>SPAs</b> que renderizam por JavaScript — precisa de <code>--browser on</code></li>
+      <li><b>GraphQL</b> — o modelo é método + caminho</li>
+      <li><b>Specs sem link</b> na doc — só <code>--spec</code> alcança</li>
+      <li><b>Auditoria parcial</b> — ReDoS e segredos seguem pendentes</li>
     </ul>
-    <p>A skill gerada é uma cópia da documentação de outra pessoa. <code>skills/</code> fica no <code>.gitignore</code> de propósito — gerar é local, publicar é decisão sua.</p>
+    <p>A skill é cópia de doc de terceiros. <code>skills/</code> fica no <code>.gitignore</code>.</p>
   </div></section>
-
 </main>
 
 <script>
