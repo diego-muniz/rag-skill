@@ -176,54 +176,8 @@ py -m venv .venv
     <div class="note"><b>As rotas se somam.</b> Stripe: 589 endpoints da spec + 373 guias do llms.txt, deduplicados.</div>
   </div></section>
 
-  <section class="slide"><span class="num"></span><div class="wrap">
-    <span class="eyebrow">Estágio 1</span>
-    <h2>Onde a spec se esconde</h2>
-    <p>Quase ninguém a serve em <code>/openapi.json</code>. Do mais barato ao mais caro:</p>
-    <ol class="paths">
-      <li><code>--spec</code>, e specs no <code>llms.txt</code></li>
-      <li>Redoc, Scalar, Swagger UI</li>
-      <li><code>docs.json</code> do Mintlify</li>
-      <li>Caminhos convencionais</li>
-      <li>Embutida na página</li>
-      <li>Catálogo de specs</li>
-      <li>Localização registrada</li>
-      <li>Bundles JS da página</li>
-    </ol>
-  </div></section>
 
-  <section class="slide"><span class="num"></span><div class="wrap">
-    <span class="eyebrow">Estágio 3 · sem spec</span>
-    <h2>A evidência é pesada, não casada</h2>
-    <div class="tablewrap"><table>
-      <thead><tr><th>Evidência</th><th>Exemplo</th><th>Vale sozinha</th></tr></thead>
-      <tbody>
-        <tr><td>Título</td><td><code><span class="m">## POST</span> /v2/payments</code></td><td class="yes">sim</td></tr>
-        <tr><td>Abertura</td><td><code>**<span class="m">POST</span> /v1/conta**</code></td><td class="yes">sim</td></tr>
-        <tr><td>Request line</td><td><code><span class="m">GET</span> /me/messages</code></td><td class="yes">sim</td></tr>
-        <tr><td>Verbo + URL</td><td><code><span class="m">POST</span> → `…/v13/deployments`</code></td><td class="cond">em referência</td></tr>
-        <tr><td>Tabela</td><td><code>`<span class="m">POST</span> /v3/smtp/email`</code></td><td class="cond">em referência</td></tr>
-        <tr><td>cURL</td><td><code>curl <span class="m">-X GET</span> …</code></td><td class="cond">se concordarem</td></tr>
-      </tbody>
-    </table></div>
-    <p><b>Parsing determinístico — nenhum modelo na extração.</b></p>
-  </div></section>
 
-  <section class="slide"><span class="num"></span><div class="wrap">
-    <span class="eyebrow">O caso difícil</span>
-    <h2>Uma página, 143 operações</h2>
-    <div class="cols">
-      <pre>### Create a Workspace
-`<span class="m">POST</span> /v2/workspace`      <span class="m">→</span> doc 1
-
-### List Workspaces
-`<span class="m">GET</span> /v2/workspace`       <span class="m">→</span> doc 2
-
-### Get a Workspace
-`<span class="m">GET</span> /v2/workspace/:id`   <span class="m">→</span> doc 3</pre>
-      <p>Cada seção que <b>abre declarando</b> uma operação vira um documento.<br><br>Um tutorial cujos passos mostram requisições não é dividido.</p>
-    </div>
-  </div></section>
 
   <section class="slide"><span class="num"></span><div class="wrap">
     <span class="eyebrow">O que sai</span>
