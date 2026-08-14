@@ -47,6 +47,7 @@ _REQUEST_LINE_RE = re.compile(
 _CURL_START_RE = re.compile(r"\bcurl\b", re.I)
 _URL_IN_CURL_RE = re.compile(r"https?://[^\s'\"`\\<>]+")
 MAX_CURL_SPAN = 800
+_PIPED_TO_SHELL_RE = re.compile(r"\|\s*(sudo\s+)?(\S*/)?(ba|z|fi|da|k)?sh\b")
 _CURL_METHOD_RE = re.compile(r"-X\s*['\"]?([A-Za-z]+)|--request\s+['\"]?([A-Za-z]+)", re.I)
 _CURL_BODY_RE = re.compile(r"(?:^|\s)(-d|--data(?:-raw|-binary|-urlencode)?|-F|--form)(?=\s)")
 
@@ -83,6 +84,11 @@ class Operation:
 def _clean_path(path: str) -> str | None:
     path = path.strip().rstrip(".,;:")
     path = re.sub(r"[)\]]+$", "", path)
+    # Markdown emphasis leaks into a path when the sample was bolded: `/cli.sh**`.
+    path = re.sub(r"[*_`]+$", "", path)
+    # `/v1//payments` and `/v1/payments` are the same route. Left alone they become
+    # two candidates that split the title's vote and neither wins.
+    path = re.sub(r"/{2,}", "/", path)
     if not path.startswith("/") or len(path) < 2:
         return None
     if _BAD_PATH_RE.search(path):
@@ -124,7 +130,11 @@ def _curl_commands(text: str):
     for m in _CURL_START_RE.finditer(text):
         rest = text[m.end(): m.end() + MAX_CURL_SPAN]
         stops = [i for i in (rest.find("```"), rest.find("\n\n")) if i != -1]
-        yield rest[:min(stops)] if stops else rest
+        command = rest[:min(stops)] if stops else rest
+        # `curl … | sh` installs software; the URL is a script, not an endpoint.
+        if _PIPED_TO_SHELL_RE.search(command):
+            continue
+        yield command
 
 
 def _curl_operations(text: str) -> list[Operation]:
@@ -239,11 +249,11 @@ def primary_operation(markdown: str, url: str = "", title: str = "") -> Operatio
             return hinted
         return strong[0] if reference else None
 
-    if not reference:
-        return None
-    # cURL-only, on a reference page: accept when the samples agree on one route,
-    # otherwise let the page's own title single one out.
-    if len({o.path for o in ops}) == 1:
+    # cURL-only. On a reference page, samples that agree on one route settle it.
+    # Anywhere else the page's own title has to name the route — "List Payments"
+    # over `/v1/payments` is corroboration; "Search results" over `/v1/messages`
+    # is not, which is what keeps concept guides out.
+    if reference and len({o.path for o in ops}) == 1:
         return ops[0]
     return _title_match(ops, url, title)
 

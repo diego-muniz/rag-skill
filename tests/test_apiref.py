@@ -280,3 +280,41 @@ def test_malformed_urls_in_prose_do_not_crash():
     assert extract_operations(md) is not None
     assert split_operations(md) == []
     assert len(page_documents(md, "https://docs.gitlab.com/ee/api/", "Projects")) == 1
+
+
+def test_duplicate_slashes_collapse_to_one_route():
+    """Rapyd's samples write both /v1/payments and /v1//payments for the same route."""
+    from rag_skill.apiref import extract_operations
+
+    md = ("# List Payments\n\n```\ncurl https://api.rapyd.net/v1/payments\n```\n\n"
+          "```\ncurl https://api.rapyd.net/v1//payments\n```\n")
+    assert {o.path for o in extract_operations(md)} == {"/v1/payments"}
+
+
+def test_title_naming_the_route_rescues_a_page_outside_the_reference_tree():
+    md = ("# List Payments\n\n```\ncurl https://api.rapyd.net/v1/payments\n```\n\n"
+          "```\ncurl https://api.rapyd.net/v1/checkout\n```\n")
+    op = primary_operation(md, url="https://docs.rapyd.net/en/list-payments.html",
+                           title="List Payments")
+    assert (op.method, op.path) == ("GET", "/v1/payments")
+
+
+def test_a_title_that_names_nothing_still_rejects():
+    md = ("# Search results\n\n```\ncurl https://api.anthropic.com/v1/messages -d '{}'\n```\n")
+    url = "https://platform.claude.com/docs/en/build-with-claude/search-results.md"
+    assert primary_operation(md, url=url, title="Search results") is None
+
+
+def test_install_scripts_piped_to_a_shell_are_not_endpoints():
+    from rag_skill.apiref import extract_operations
+
+    md = ("```\ncurl -fsSL https://get.tauri.app/cli.sh | sh\n```\n\n"
+          "```\ncurl https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh | /bin/bash\n```\n")
+    assert extract_operations(md) == []
+
+
+def test_markdown_emphasis_does_not_leak_into_a_path():
+    from rag_skill.apiref import extract_operations
+
+    md = "```\ncurl https://get.example.com/cli.sh**\n```\n"
+    assert all(not o.path.endswith("*") for o in extract_operations(md))
